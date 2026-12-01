@@ -39,19 +39,16 @@
         </div>
       </div>
 
-      <!-- 统计：与「代肝代办」同一套样式（一行、不换行）；收入统计跟在右侧 -->
+      <!-- 统计：记录数与入账概览；逐月 / 按游戏 / 最近入账的明细在「收入统计」抽屉里 -->
       <div class="summary-strip wd-summary">
         <span class="summary-chip">总记录 <strong>{{ doneRecords.length }}</strong></span>
         <span class="summary-chip">已完成 <strong>{{ completedCount }}</strong></span>
         <span class="summary-chip">累计入账 <strong>¥{{ allIncome }}</strong></span>
         <span class="summary-chip">本月入账 <strong>¥{{ monthIncome }}</strong></span>
         <span class="summary-chip" :class="{ 'chip-warn': unpaidTotal > 0 }" title="仍在托管中、尚未收齐的金额">未收 <strong>¥{{ unpaidTotal }}</strong><template v-if="unpaidCount">（{{ unpaidCount }} 单）</template></span>
-        <span class="income-inline" v-if="monthlyIncome.length">
-          <span class="income-title">收入统计</span>
-          <span v-for="m in monthlyIncome" :key="m.month" class="income-chip">
-            {{ m.month }} <strong>¥{{ m.total }}</strong><em>{{ m.count }} 笔</em>
-          </span>
-        </span>
+        <button class="summary-chip wd-income-open" :title="'逐月收入 / 按游戏 / 最近入账（共 ' + incomeCount + ' 笔）'" @click="incomeOpen = true">
+          收入统计 <strong>{{ incomeMonths.length }} 个月</strong>
+        </button>
       </div>
 
       <!-- 数据列表：按项目聚合，一个项目一行（托管 30 天也只有一条），明细在弹窗里 -->
@@ -119,22 +116,22 @@
             <div class="detail-field"><span class="dl">游戏</span><span class="dv">{{ detailGroup.game }}</span></div>
             <div class="detail-field"><span class="dl">服务项目</span><span class="dv">{{ detailGroup.service || '—' }}</span></div>
             <div class="detail-field"><span class="dl">类型</span><span class="dv">{{ detailGroup.wasHosting ? '托管' : '单次' }}</span></div>
-            <div class="detail-field"><span class="dl">账号</span><span class="dv">{{ detailGroup.latest.account || '—' }}</span></div>
-            <div class="detail-field"><span class="dl">密码</span><span class="dv mono">{{ maskPassword(detailGroup.latest.password) || '—' }}</span></div>
+            <div class="detail-field"><span class="dl">账号</span><CopyField :value="detailGroup.latest.account" label="账号" /></div>
+            <div class="detail-field"><span class="dl">密码</span><CopyField :value="detailGroup.latest.password" :text="maskPassword(detailGroup.latest.password)" label="密码" mono masked /></div>
             <div class="detail-field"><span class="dl">记录条数</span><span class="dv mono">{{ detailGroup.count }} 条（已完成 {{ detailGroup.doneCount }}）</span></div>
             <div class="detail-field"><span class="dl">日期区间</span><span class="dv mono">{{ dateRangeText(detailGroup) }}</span></div>
             <p class="detail-section">平台名称</p>
             <div class="detail-field"><span class="dl">首选</span><span class="dv">{{ detailGroup.latest.preferredPlatform || '—' }}</span></div>
-            <div class="detail-field"><span class="dl">微信</span><span class="dv">{{ detailGroup.latest.wechatName || '—' }}</span></div>
-            <div class="detail-field"><span class="dl">QQ</span><span class="dv">{{ detailGroup.latest.qqName || '—' }}</span></div>
-            <div class="detail-field"><span class="dl">B站</span><span class="dv">{{ detailGroup.latest.bilibiliName || '—' }}</span></div>
-            <div class="detail-field"><span class="dl">小红书</span><span class="dv">{{ detailGroup.latest.xiaohongshuName || '—' }}</span></div>
-            <div class="detail-field"><span class="dl">抖音</span><span class="dv">{{ detailGroup.latest.douyinName || '—' }}</span></div>
+            <div class="detail-field"><span class="dl">微信</span><CopyField :value="detailGroup.latest.wechatName" label="微信" /></div>
+            <div class="detail-field"><span class="dl">QQ</span><CopyField :value="detailGroup.latest.qqName" label="QQ" /></div>
+            <div class="detail-field"><span class="dl">B站</span><CopyField :value="detailGroup.latest.bilibiliName" label="B站" /></div>
+            <div class="detail-field"><span class="dl">小红书</span><CopyField :value="detailGroup.latest.xiaohongshuName" label="小红书" /></div>
+            <div class="detail-field"><span class="dl">抖音</span><CopyField :value="detailGroup.latest.douyinName" label="抖音" /></div>
             <p class="detail-section">费用</p>
             <div class="detail-field"><span class="dl">总收费</span><span class="dv">{{ detailGroup.latest.totalFee ? '¥' + detailGroup.latest.totalFee : '—' }}</span></div>
             <div class="detail-field"><span class="dl">实际收费</span><span class="dv">{{ detailGroup.latest.actualFee ? '¥' + detailGroup.latest.actualFee : '—' }}</span></div>
             <div class="detail-field"><span class="dl">延后收费</span><span class="dv">{{ detailGroup.latest.delayedFee ? '¥' + detailGroup.latest.delayedFee : '—' }}</span></div>
-            <div class="detail-field"><span class="dl">备注</span><span class="dv">{{ detailGroup.latest.note || '—' }}</span></div>
+            <div class="detail-field"><span class="dl">备注</span><CopyField :value="detailGroup.latest.note" label="备注" /></div>
             <p class="detail-section">执行明细（{{ detailGroup.count }} 条）</p>
           </div>
           <div class="wd-detail-list">
@@ -149,6 +146,80 @@
           </div>
         </div>
       </div>
+
+      <!-- 收入统计 · 右侧抽屉：概览 + 逐月 + 按游戏 + 最近入账
+           口径与列表里的「累计 / 本月入账」完全一致（services/projectService.js 的 revenueStats） -->
+      <div class="modal-mask" v-if="incomeOpen" @click.self="incomeOpen = false">
+        <div class="edit-popup wd-income-popup" role="dialog" aria-modal="true" aria-label="收入统计">
+          <h4>收入统计</h4>
+          <p class="wd-income-tip">按<b>每笔收费（订单）</b>归月统计：同一笔钱不会因为执行记录有多条而被重复计算。</p>
+
+          <div class="wd-income-cards">
+            <div class="wd-income-card">
+              <span class="wd-income-k">累计入账</span>
+              <strong class="wd-income-v">¥{{ allIncome }}</strong>
+              <span class="wd-income-s">{{ incomeCount }} 笔</span>
+            </div>
+            <div class="wd-income-card">
+              <span class="wd-income-k">本月入账</span>
+              <strong class="wd-income-v">¥{{ monthIncome }}</strong>
+              <span class="wd-income-s">{{ monthIncomeCount }} 笔</span>
+            </div>
+            <div class="wd-income-card" :class="{ warn: unpaidTotal > 0 }">
+              <span class="wd-income-k">未收</span>
+              <strong class="wd-income-v">¥{{ unpaidTotal }}</strong>
+              <span class="wd-income-s">{{ unpaidCount }} 单</span>
+            </div>
+          </div>
+
+          <p class="detail-section">逐月收入</p>
+          <div class="wd-income-table" v-if="incomeMonths.length">
+            <div class="wd-income-row head"><span>月份</span><span>笔数</span><span>金额</span><span>占总收入</span></div>
+            <div class="wd-income-row" v-for="m in incomeMonths" :key="m.month">
+              <span class="mono">{{ m.month }}</span>
+              <span class="mono">{{ m.count }}</span>
+              <span class="mono">¥{{ m.total }}</span>
+              <span class="wd-income-ratio">
+                <i class="wd-income-bar"><b :style="{ width: m.bar + '%' }"></b></i>
+                <em>{{ m.share }}%</em>
+              </span>
+            </div>
+            <div class="wd-income-row total">
+              <span>合计</span>
+              <span class="mono">{{ incomeCount }}</span>
+              <span class="mono">¥{{ allIncome }}</span>
+              <span></span>
+            </div>
+          </div>
+          <p class="wd-income-empty" v-else>还没有收费记录。</p>
+
+          <p class="detail-section">按游戏</p>
+          <div class="wd-income-games" v-if="incomeByGame.length">
+            <div class="wd-income-game" v-for="g in incomeByGame" :key="g.game">
+              <span class="wd-income-game-name" :title="g.game">{{ g.game }}</span>
+              <i class="wd-income-bar"><b :style="{ width: g.bar + '%' }"></b></i>
+              <span class="mono">¥{{ g.total }}</span>
+              <span class="wd-income-game-count">{{ g.count }} 笔</span>
+            </div>
+          </div>
+          <p class="wd-income-empty" v-else>—</p>
+
+          <p class="detail-section">最近入账</p>
+          <div class="wd-income-recent" v-if="recentIncome.length">
+            <div class="wd-income-recent-row" v-for="r in recentIncome" :key="r.paymentId">
+              <span class="mono">{{ r.paidAt }}</span>
+              <span class="wd-income-recent-name" :title="r.displayName">{{ r.displayName || r.account || '—' }}</span>
+              <span class="wd-income-recent-svc" :title="r.game + ' · ' + r.service">{{ r.game }} · {{ r.service }}</span>
+              <span class="mono">¥{{ r.fee }}</span>
+            </div>
+          </div>
+          <p class="wd-income-empty" v-else>—</p>
+
+          <div class="edit-actions" style="margin-top:16px">
+            <button class="cancel-btn" @click="incomeOpen = false">关闭</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -160,12 +231,13 @@ import { useConfirmClick } from '@/composables/useConfirmClick.js'
 import { maskAccount, getDisplayName, maskPassword } from '@/domain/mask.js'
 import { RESULT_LABEL } from '@/domain/completion.js'
 import { completionsRepo, projectsRepo } from '@/data/repos.js'
-import { revenueStats, finishedProjectIds } from '@/services/projectService.js'
+import { revenueStats, finishedProjectIds, releaseCompletionProgress } from '@/services/projectService.js'
 import { isHosting } from '@/domain/project.js'
 import { todayLocal } from '@/utils/date.js'
 import { typeColor, feeColor } from '@/utils/fee.js'
 import { usePageEnter } from '@/composables/usePageEnter.js'
 import EmptyState from '@/components/EmptyState.vue'
+import CopyField from '@/components/CopyField.vue'
 
 const { isSelected, toggleSelect, selectLimit } = useRowSelect()
 
@@ -278,9 +350,43 @@ const completedCount = computed(() => doneRecords.value.filter(r => r.status ===
 // 口径：每一笔收费（订单 payments）独立，按「收费归属日期」归月。
 // ⚠ 绝不能用「执行记录的 fee 累加」：每条执行记录都带着所属项目的收费快照，
 //   同一笔钱会被重复计算 N 次（真实数据：118 条记录累加 = 9158，而实际订单总额只有 1085）。
-const allIncome = computed(() => revenueStats().total)
-const monthIncome = computed(() => revenueStats({ month: todayLocal().slice(0, 7) }).total)
-const monthlyIncome = computed(() => revenueStats().byMonth)
+// 一次算出「全量 + 本月」两份快照，模板里多处引用都读同一份，避免反复遍历项目。
+const revenueSnapshot = computed(() => ({
+  all: revenueStats(),
+  month: revenueStats({ month: todayLocal().slice(0, 7) }),
+}))
+const allIncome = computed(() => revenueSnapshot.value.all.total)
+const monthIncome = computed(() => revenueSnapshot.value.month.total)
+const monthIncomeCount = computed(() => revenueSnapshot.value.month.count)
+const incomeItems = computed(() => revenueSnapshot.value.all.items || [])
+const incomeCount = computed(() => incomeItems.value.length)
+// 逐月（新的在上）：条宽相对「最大月」，右侧显示占总收入的百分比
+const incomeMonths = computed(() => {
+  const rows = revenueSnapshot.value.all.byMonth || []
+  const max = rows.reduce((m, r) => Math.max(m, Number(r.total) || 0), 0) || 1
+  const total = allIncome.value || 1
+  return [...rows].reverse().map(r => ({
+    ...r,
+    bar: Math.max(2, Math.round(((Number(r.total) || 0) / max) * 100)),
+    share: Math.round(((Number(r.total) || 0) / total) * 100),
+  }))
+})
+// 按游戏聚合（同一笔钱只属于一个游戏，直接汇总订单即可）
+const incomeByGame = computed(() => {
+  const map = new Map()
+  for (const it of incomeItems.value) {
+    const key = it.game || '未分类'
+    const row = map.get(key) || { game: key, total: 0, count: 0 }
+    row.total += Number(it.fee) || 0
+    row.count += 1
+    map.set(key, row)
+  }
+  const rows = [...map.values()].sort((a, b) => b.total - a.total)
+  const max = rows.reduce((m, r) => Math.max(m, Number(r.total) || 0), 0) || 1
+  return rows.map(r => ({ ...r, bar: Math.max(2, Math.round((r.total / max) * 100)) }))
+})
+// 最近入账（收入统计抽屉里显示前 12 笔）
+const recentIncome = computed(() => incomeItems.value.slice(0, 12))
 
 // ══════ 按项目聚合 ══════
 // 代肝记录是「每次执行一条」，所以一个 30 天的托管会有 30 条真实记录。
@@ -342,16 +448,26 @@ function handleDelete(g) {
   if (!deleteCfm.trigger(g.key)) return
   // 聚合成一行，删除也按项目整段删；一次替换只落盘一次，避免 N 条记录触发 N 次持久化。
   const ids = new Set(g.items.map(r => String(r.id)))
+  const removed = g.items.slice()
   completionsRepo.replaceAll(completionsRepo.plain().filter(r => !ids.has(String(r.id))))
+  // 进度以项目的完成次数为准：删掉的到底是哪些记录，就从项目里扣回多少次
+  releaseCompletionProgress(removed)
 }
 
 // ══════ 详细信息弹窗（项目汇总 + 逐日明细） ══════
 const showDetail = ref(false)
 const detailGroup = ref(null)
 function openDetailDialog(g) { detailGroup.value = g; showDetail.value = true }
+// 收入统计抽屉（明细从统计条右端的「收入统计」进入）
+const incomeOpen = ref(false)
 
 // ══════ 键盘 ══════
-function onKeydown(e) { if (e.key === 'Escape') { showDetail.value = false } }
+function onKeydown(e) {
+  if (e.key !== 'Escape') return
+  // 两个抽屉都可能开着：先关信息量更小的那个
+  if (incomeOpen.value) { incomeOpen.value = false; return }
+  showDetail.value = false
+}
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
@@ -360,19 +476,50 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 /* 有未收款时用暖色提醒 */
 .summary-chip.chip-warn { color: #d9534f; font-weight: 700; }
 .fee-dim { opacity: 0.35; }
-/* ── 统计条：与「代肝代办」一致，一行不换行；收入统计贴在右侧 ── */
+/* ── 统计条：与「代肝代办」一致，一行不换行；「收入统计」入口贴右侧 ── */
 .wd-summary { flex-wrap: nowrap; overflow-x: auto; align-items: center; }
-.income-inline {
-  display: flex; align-items: center; gap: 6px;
-  margin-left: auto; padding-left: 10px; flex-wrap: nowrap;
+.wd-income-open {
+  margin-left: auto;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
 }
-.income-title { font-family: var(--font-mono); font-size: 11px; opacity: 0.5; letter-spacing: 1px; white-space: nowrap; }
-.income-chip {
-  font-family: var(--font-mono); font-size: 11px; padding: 2px 8px;
-  border: 1px solid var(--border-color); opacity: 0.85; white-space: nowrap;
+.wd-income-open:hover { color: var(--btn-hover-text, #fff); background: var(--btn-hover-bg, var(--accent)); }
+
+/* ── 收入统计抽屉 ── */
+.wd-income-popup { width: 580px; max-width: calc(100vw - 48px); max-height: 86vh; }
+.wd-income-tip { margin: 0 0 10px; font-size: 12px; line-height: 1.7; opacity: 0.65; }
+.wd-income-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.wd-income-card { border: 1px solid var(--border-color); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wd-income-card.warn { border-color: #d9534f; }
+.wd-income-k { font-size: 11px; font-family: var(--font-mono); letter-spacing: 1px; opacity: 0.6; }
+.wd-income-v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wd-income-s { font-size: 10px; font-family: var(--font-mono); opacity: 0.5; }
+.wd-income-table { display: flex; flex-direction: column; gap: 2px; }
+.wd-income-row {
+  display: grid; grid-template-columns: 76px 46px 92px minmax(0, 1fr);
+  align-items: center; gap: 8px; font-size: 12px; padding: 3px 0;
 }
-.income-chip strong { font-weight: 800; }
-.income-chip em { font-style: normal; opacity: 0.55; margin-left: 4px; font-size: 10px; }
+.wd-income-row.head { font-size: 10px; font-family: var(--font-mono); letter-spacing: 1px; opacity: 0.5; }
+.wd-income-row.total { border-top: 1px solid var(--border-color); margin-top: 4px; padding-top: 6px; font-weight: 700; }
+.wd-income-ratio { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wd-income-ratio em { font-style: normal; font-family: var(--font-mono); font-size: 10px; opacity: 0.5; min-width: 30px; text-align: right; }
+.wd-income-bar { display: block; flex: 1; min-width: 0; height: 6px; background: var(--bg-secondary); border: 1px solid var(--rule-soft, var(--border-color)); }
+.wd-income-bar b { display: block; height: 100%; background: var(--accent); }
+.wd-income-games { display: flex; flex-direction: column; gap: 4px; }
+.wd-income-game { display: grid; grid-template-columns: 108px minmax(0, 1fr) 88px 48px; align-items: center; gap: 8px; font-size: 12px; }
+.wd-income-game-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-income-game-count { font-family: var(--font-mono); font-size: 10px; opacity: 0.5; text-align: right; }
+.wd-income-recent { display: flex; flex-direction: column; gap: 2px; max-height: 214px; overflow-y: auto; }
+.wd-income-recent-row {
+  display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1fr) 66px;
+  gap: 8px; font-size: 12px; padding: 3px 0;
+  border-bottom: 1px dashed var(--rule-soft, var(--border-color));
+}
+.wd-income-recent-name, .wd-income-recent-svc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-income-recent-svc { opacity: 0.55; }
+.wd-income-recent-row > .mono:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.wd-income-empty { margin: 0; font-size: 12px; opacity: 0.5; }
 .song-info { flex: 1.4; }
 .song-actions { margin-left: 4px; flex-shrink: 0; }
 /* 详情弹窗里的「逐日执行明细」：一行一天，等宽数字，超高就内部滚动 */

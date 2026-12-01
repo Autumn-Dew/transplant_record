@@ -40,6 +40,9 @@ export const KEYS = {
   REPORT_DRAFT: 'tr-report-draft',
   REPORT_WEEKDAY: 'tr-report-weekday',
   REPORT_COPY_BTN: 'tr-report-copy-btn',
+  // 每日汇报「画布背景图」：图库（压缩后的 dataURL，全局一份）+ 分区方案（按游戏各一份）
+  REPORT_ZONE_IMAGES: 'tr-report-zone-images',
+  REPORT_ZONES: 'tr-report-zones',
   // 界面音效（点击 / 悬停）总开关，'false' 表示静音
   SOUND_ENABLED: 'tr-sound-enabled',
 }

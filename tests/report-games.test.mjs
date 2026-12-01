@@ -27,8 +27,11 @@ test('页签由「游戏与服务」目录驱动', () => {
   assert.match(sheet, /v-for="g in reportGames"/, '页签用 v-for 渲染')
   assert.match(sheet, /switchGame\(g\.id\)/, '点击切片全局')
   // 三个写死的按钮文案不应再出现在页签里
-  const tabs = sheet.slice(sheet.indexOf('rp-game-tabs'), sheet.indexOf('rp-game-tabs') + 600)
+  const start = sheet.indexOf('class="rp-game-tabs"')
+  const tabs = sheet.slice(start, sheet.indexOf('</div>', start))
   assert.equal(/明日方舟|终末地|异环/.test(tabs), false, '页签文案不再写死游戏名')
+  // 导出图里要看到完整的页签：非当前游戏的按钮不能被「导出时隐藏」的标记拿掉
+  assert.equal(/rp-no-export/.test(tabs), false, '页签不参与导出隐藏，导出后仍完整显示')
 })
 
 test('任务项来自模板草稿；增删只改草稿，不动全局配置', () => {

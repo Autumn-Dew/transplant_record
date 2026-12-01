@@ -123,8 +123,8 @@ export function isClosed(p) {
 
 // 托管是否已到期（派生判定，不改写存储状态）
 /**
- * 距托管结束还有几天（含当天）：正数=还剩几天，0=今天到期，负数=已过期几天。
- * 没有 host.endDate 时返回 null。
+ * 距托管结束还有几天（**不含今天**）：正数=还剩几天，0=今天到期，负数=已过期几天。
+ * 与 hostView(...).daysLeft 同口径；页面展示请优先用 hostView / hostDueText。
  */
 export function daysLeftTo(p, today = todayLocal()) {
   const end = p && p.host && p.host.endDate
@@ -141,27 +141,161 @@ export function isExpired(p, today = todayLocal()) {
 }
 
 // 托管进度：{ planned, completed, remaining, dayIndex, totalDays }
-export function hostProgress(p) {
-  const host = p?.host || {}
-  const cycleDays = num(host.cycleDays, 0)
-    || (isYmd(host.startDate) && isYmd(host.endDate) ? daysBetween(host.startDate, host.endDate) : 0)
-    || monthSpanDays(p?.createdAt) || 30
-  const planned = num(host.plannedTimes, 0) || cycleDays
-  const completed = num(host.completedTimes, 0)
-  const start = isYmd(host.startDate) ? host.startDate : fmtDate(p?.createdAt)
-  const today = todayLocal()
-  const dayIndex = Math.max(1, Math.min(diffDays(start, today) + 1, cycleDays))
+// 兼容包装：新代码请用 hostView（统一口径见下）
+export function hostProgress(p, opts) {
+  const v = hostView(p, opts)
   return {
+    planned: v.planned,
+    completed: v.completed,
+    remaining: v.remaining,
+    legacyRemaining: v.legacyRemaining,
+    dayIndex: v.dayIndex,
+    totalDays: v.totalDays,
+    startDate: v.startDate,
+    endDate: v.endDate,
+  }
+}
+
+/**
+ * 托管视图 —— 全站唯一的「托管日期 / 天数 / 进度 / 剩余」口径。
+ *
+ * 所有页面（代肝代办、工作日记、日报、项目详情）都必须读这里，禁止再用
+ * 「totalDays - dayIndex + 1」这类各写一遍的算式。
+ *
+ * 口径（已与产品确认）：
+ *   · 托管天数含首尾：8/01 → 8/30 = 30 天（与 cycleDays 同义，日期优先）
+ *   · 第几天：未开始 = 0；进行中 1..totalDays；过了结束日锁定在 totalDays
+ *   · 剩余天数**不含今天**：今天到期 = 0，已过期 = 负数（与 daysLeftTo 同口径）
+ *   · 次数：计划 planned、已完成 completed、剩余 max(0, planned - completed)
+ *
+ * today 可显式传入（页面用响应式的「今天」ref），跨过每日刷新时间后能跟着变。
+ */
+export function hostView(p, { today = todayLocal() } = {}) {
+  const host = p?.host || {}
+  const startDate = isYmd(host.startDate) ? host.startDate : (p?.createdAt ? fmtDate(p.createdAt) : todayLocal())
+  const fallbackDays = Math.max(1, num(host.cycleDays, 0) || monthSpanDays(p?.createdAt) || 30)
+  const endDate = isYmd(host.endDate) ? host.endDate : endDateFromDays(startDate, fallbackDays)
+  // 天数以真实起止为准：cycleDays 只是「用户填的天数」，日期被改过时以日期为事实
+  const spanDays = isYmd(startDate) && isYmd(endDate) ? daysBetween(startDate, endDate) : 0
+  const totalDays = spanDays > 0 ? spanDays : fallbackDays
+  const planned = num(host.plannedTimes, 0) || totalDays
+  const completed = Math.max(0, num(host.completedTimes, 0))
+  // 每天最多能做几次（每日计划才可能 > 1；每周计划这里按每天可做算，宁可高估容量也不误报「做不完」）
+  const perDay = Math.max(1, num(host.plan?.timesPerDay, 1))
+  const t = isYmd(today) ? today : todayLocal()
+  const started = isYmd(startDate) ? diffDays(t, startDate) <= 0 : false
+  // 剩余天数（不含今天）：未开始 = 整段天数；今天到期 = 0；过期 = 负数
+  const daysLeft = !isYmd(endDate)
+    ? null
+    : (!started ? totalDays : diffDays(t, endDate))
+  const dayIndex = !started
+    ? 0
+    : Math.max(1, Math.min(diffDays(startDate, t) + 1, totalDays))
+  return {
+    hosting: isHosting(p),
+    closed: isClosed(p),
+    started,
+    expired: daysLeft != null && daysLeft < 0,
+    startDate,
+    endDate,
+    totalDays,
+    dayIndex,
+    // 剩余天数（不含今天）：今天到期 0、过期负数；没有结束日时为 null
+    daysLeft,
+    daysToEnd: daysLeft,
     planned,
     completed,
     remaining: Math.max(0, planned - completed),
-    // v1 字段：remainingDays 保留为「剩余次数」的兼容视图
+    percent: planned > 0 ? Math.min(100, Math.round((completed / planned) * 100)) : 0,
+    perDay,
     legacyRemaining: p?.remainingDays,
-    dayIndex,
-    totalDays: cycleDays,
-    startDate: start,
-    endDate: isYmd(host.endDate) ? host.endDate : addMonth(start),
   }
+}
+
+/**
+ * 临期 / 做不完的警示 —— 全站唯一口径（代肝代办列表、日报工具栏都读它）。
+ *
+ * 分档按「还能做几天」算（**含今天**，与人的直觉一致）：
+ *   可做 1 天（只有今天）→ tone 'bars'  顶部两侧加粗
+ *   可做 2 天（今天+明天）→ tone 'mid'   顶部中间加粗
+ *   可做 3 天            → tone 'plain' 只有细红框
+ *   可做 4 天以上        → 不提示（除非次数做不完 / 已完成 ≥90%）
+ * 过期 → 'bars'；次数做不完跟着可做天数走；≥90% → 'plain'。
+ *
+ * 注意：内部用 `daysLeft + 1`（可做天数），而不是 `daysLeft`（不含今天，
+ * 今天到期 = 0）—— 后者会让「明天到期」和「今天到期」落到同一档。
+ * 返回里的 `level` 只表示紧急度（3 最急 → 1），样式一律看 `tone`。
+ */
+export function hostAlert(v) {
+  if (!v || v.daysLeft == null) return null
+  const left = Math.max(0, v.remaining || 0)
+  const leftTail = left > 0 ? '，还剩 ' + left + ' 次' : ''
+  // 还能做几天（含今天）：1 = 只剩今天，2 = 今天 + 明天 …
+  const canDo = v.daysLeft + 1
+  const dayTone = canDo === 1 ? 'bars' : canDo === 2 ? 'mid' : canDo === 3 ? 'plain' : ''
+
+  if (v.daysLeft < 0) {
+    return { level: 3, tone: 'bars', kind: 'expired', short: '已过期', full: '已过期 ' + Math.abs(v.daysLeft) + ' 天' + leftTail }
+  }
+
+  // 这些天能消化多少次
+  const capacity = Math.max(1, canDo * Math.max(1, v.perDay || 1))
+  if (left > capacity) {
+    const behind = left - capacity
+    return {
+      level: 2,
+      // 可做天数在 3 天以内时仍按天数档位走，别让「做不完」抢了天数的表达
+      tone: dayTone || 'bars',
+      kind: 'short',
+      short: '还差 ' + behind + ' 次',
+      full: '还剩 ' + left + ' 次，只有 ' + canDo + ' 天（每天最多 ' + Math.max(1, v.perDay || 1) + ' 次），还差 ' + behind + ' 次做不完',
+    }
+  }
+  if (canDo === 3) {
+    return { level: 1, tone: 'plain', kind: 'days', short: '剩 3 天', full: '还剩 3 天（含今天）到期' + leftTail }
+  }
+  if (canDo === 2) {
+    return { level: 1, tone: 'mid', kind: 'near', short: '剩 2 天', full: '还剩 2 天（含今天）到期' + leftTail }
+  }
+  if (canDo === 1) {
+    return { level: 2, tone: 'bars', kind: 'last-day', short: '剩 1 天', full: '只剩今天最后 1 天到期' + leftTail }
+  }
+  const pct = v.percent || 0
+  if (pct >= 90 && left > 0) {
+    return {
+      level: 1,
+      tone: 'plain',
+      kind: 'almost',
+      short: pct + '%',
+      full: '已完成 ' + v.completed + '/' + v.planned + ' 次（' + pct + '%），快结束了，注意续费/收尾',
+    }
+  }
+  return null
+}
+
+/** 到期提示的**唯一文案**：已过期 N 天 / 还剩 N 天（含今天，今天到期 = 还剩 1 天） */
+export function hostDueText(v) {
+  if (!v || v.daysLeft == null) return ''
+  if (v.daysLeft < 0) return '已过期 ' + Math.abs(v.daysLeft) + ' 天'
+  return '还剩 ' + (v.daysLeft + 1) + ' 天'
+}
+
+/**
+ * 下拉 / 标签用的短标记：剩余 N 天 / 已过期 N 天
+ *
+ * 与警示档位同口径（**含今天**）：今天到期 = 剩余 1 天、明天到期 = 剩余 2 天。
+ * 这样「标签说剩 2 天」和「边框是 2 天档」永远对得上。
+ */
+export function hostLeftLabel(v) {
+  if (!v || v.daysLeft == null) return ''
+  if (v.daysLeft < 0) return '已过期 ' + Math.abs(v.daysLeft) + ' 天'
+  return '剩余 ' + (v.daysLeft + 1) + ' 天'
+}
+
+/** 第几天文案：未开始时不报「第 1 天」 */
+export function hostDayText(v) {
+  if (!v) return ''
+  return v.started ? '第 ' + v.dayIndex + ' 天' : '未开始'
 }
 
 function payId() {
@@ -302,6 +436,9 @@ function normalizeHost(p, now) {
     cancelledTimes: num(prev.cancelledTimes, 0),
     // 显式延期（不执行）的日期清单
     skippedDates: Array.isArray(prev.skippedDates) ? prev.skippedDates.filter(isYmd) : [],
+    // 「漏做补偿」的检查游标：这天之前的日子已经核过（含当天），下次从这天起往后查。
+    // 只在第一次核漏做时写入，之后每次校正都推进到今天 —— 保证幂等、不重复顺延结束日。
+    missedCheckedTo: isYmd(prev.missedCheckedTo) ? prev.missedCheckedTo : '',
   }
 }
 

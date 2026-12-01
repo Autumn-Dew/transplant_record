@@ -10,7 +10,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { projectsRepo } from '../data/repos.js'
-import { isHosting, isArchived, hostProgress, paymentsOf, paidTotalOf } from '../domain/project.js'
+import { isHosting, isArchived, hostView, paymentsOf, paidTotalOf } from '../domain/project.js'
 import { canHardDelete } from './projectService.js'
 import { getDisplayName } from '../domain/mask.js'
 
@@ -38,7 +38,7 @@ function duplicatesOf(p) {
   return projectsRepo.state.value
     .filter(o => String(o.id) !== String(p.id) && key(o) === self)
     .map(o => {
-      const h = isHosting(o) ? hostProgress(o) : null
+      const h = isHosting(o) ? hostView(o) : null
       return {
         id: o.id,
         days: h ? h.totalDays : 0,
@@ -90,7 +90,8 @@ export function buildProjectDetail(id) {
     project: { ...p },
     displayName: getDisplayName(p),
     hosting,
-    host: hosting ? hostProgress(p) : null,
+    // 唯一口径：日期 / 天数 / 第几天 / 剩余天数 / 次数都在 hostView 里算
+    host: hosting ? hostView(p) : null,
     state: p.state,
     archived: isArchived(p),
     locked: !!p.locked,

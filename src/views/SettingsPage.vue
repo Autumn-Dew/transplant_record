@@ -178,6 +178,15 @@
               <span class="setting-sign-name">{{ SIGNATURE }}</span>
             </span>
           </div>
+
+          <!-- 数据体检：历史数据里遗留的「进度 ≠ 执行记录」，由用户确认后再改 -->
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">数据体检</span>
+              <span class="setting-hint">列出「已完成次数」和执行记录对不上的托管项目，确认后按记录校正</span>
+            </div>
+            <button class="tl-entry-btn" @click="openHealth">检查托管进度</button>
+          </div>
         </section>
       </div>
     </div>
@@ -247,6 +256,41 @@
         </div>
       </div>
     </div>
+
+    <!-- 数据体检：进度与执行记录对不上的托管项目，确认后按记录校正 -->
+    <div class="modal-mask" v-if="healthOpen" @click.self="healthOpen = false">
+      <div class="edit-popup health-popup" role="dialog" aria-modal="true" aria-label="数据体检">
+        <h4>数据体检 · 托管进度</h4>
+        <p class="health-tip">「已完成次数」和执行记录条数对不上时会列在这里。校正以<b>执行记录</b>为准：改项目里的完成次数与剩余次数，不动记录本身；已归档 / 已取消的项目不参与。</p>
+
+        <p class="health-empty" v-if="!healthRows.length">没有发现不一致 —— 进度和执行记录是对得上的。</p>
+
+        <template v-else>
+          <div class="health-list">
+            <div v-for="r in healthRows" :key="r.id" class="health-item">
+              <div class="health-head">
+                <span class="health-name">{{ r.name }}</span>
+                <span class="health-meta mono">{{ r.game }} · {{ r.service }} · {{ r.leftLabel }}</span>
+              </div>
+              <div class="health-nums">
+                <span class="health-num">已完成 <b>{{ r.completed }}</b></span>
+                <span class="health-num">记录 <b>{{ r.records }}</b></span>
+                <span class="health-num">计划 <b>{{ r.planned }}</b></span>
+                <span class="health-diff" :class="r.kind">{{ r.kind === 'over' ? '多记 ' + r.diff + ' 次' : '少记 ' + Math.abs(r.diff) + ' 次' }}</span>
+                <button class="tl-entry-btn" @click="fixOne(r)">按记录校正</button>
+              </div>
+            </div>
+          </div>
+          <div class="health-foot">
+            <button class="tl-entry-btn" :style="healthFixAllStyle" @click="fixAll">{{ healthFixAllLabel }}</button>
+          </div>
+        </template>
+
+        <div class="edit-actions" style="margin-top:16px">
+          <button class="cancel-btn" @click="healthOpen = false">关闭</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -257,6 +301,7 @@ import { useGlobalTheme } from '@/composables/useGlobalTheme.js'
 import { resetTime as readResetTime, writeResetTime } from '@/utils/date.js'
 import { isSoundEnabled, setSoundEnabled } from '@/utils/sound.js'
 import { downloadSnapshot, restoreSnapshot, clearAllData } from '@/services/backupService.js'
+import { inspectHosts, applyRecordTruth } from '@/services/healthCheck.js'
 import { usePageEnter } from '@/composables/usePageEnter.js'
 import { readCopyTextEnabled, writeCopyTextEnabled } from '@/data/report-copy-btn.js'
 
@@ -406,6 +451,31 @@ function handleClearData() {
 function quitApp() {
   window.electron?.appQuit?.()
 }
+
+// ── 数据体检：进度 ≠ 执行记录的项目，确认后按记录校正 ──
+// 只看不改：打开时现算一遍；校正后才重新体检一遍，没改动的不会出现在列表里。
+const healthOpen = ref(false)
+const healthRows = ref([])
+function openHealth() {
+  healthRows.value = inspectHosts()
+  healthOpen.value = true
+}
+function refreshHealth() { healthRows.value = inspectHosts() }
+function fixOne(row) {
+  applyRecordTruth([row.id])
+  refreshHealth()
+}
+const healthFixCfm = useConfirmClick()
+const healthFixAllLabel = computed(() => {
+  const n = healthFixCfm.countOf('health-all') || 0
+  return n === 0 ? '全部按记录校正' : `再点 ${CONFIRM_TIMES - n} 次确认`
+})
+const healthFixAllStyle = computed(() => healthFixCfm.styleOf('health-all'))
+function fixAll() {
+  if (!healthFixCfm.trigger('health-all')) return
+  applyRecordTruth([])
+  refreshHealth()
+}
 </script>
 
 <style scoped>
@@ -519,6 +589,21 @@ html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 
 .about-popup .about-grid .about-span { grid-column: 1 / -1; }
 .about-popup .about-grid .detail-field { min-width: 0; }
 .about-popup .about-grid .dv { min-width: 0; word-break: break-word; }
+
+/* ── 数据体检弹窗 ── */
+.health-popup { width: 620px; max-width: calc(100vw - 48px); max-height: 84vh; }
+.health-tip { margin: 0 0 10px; font-size: 12px; line-height: 1.7; opacity: 0.7; }
+.health-empty { margin: 0; font-size: 12px; opacity: 0.6; }
+.health-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+.health-item { border: 1px solid var(--border-color); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.health-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.health-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.health-meta { font-size: 11px; opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.health-nums { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.health-num b { font-variant-numeric: tabular-nums; }
+.health-diff.over { color: #d9534f; }
+.health-diff.under { color: #b8860b; }
+.health-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
 
 .about-hero {
   display: flex;

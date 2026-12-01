@@ -84,8 +84,9 @@ test('writeResetTime 落盘并归一化', () => {
 test('读取端已接入刷新时间（源码断言）', () => {
   assert.match(read('src/services/projectService.js'), /todayLocal/, '托管服务用 todayLocal 判定今天')
   assert.match(read('src/utils/taskComplete.js'), /export const localToday = \(\) => todayLocal\(\)/, '确认完成的入口跟随刷新时间')
-  assert.match(read('src/components/ReportSheet.vue'), /const todayStr = todayLocal\(\)/, '日报日期跟随刷新时间')
-  assert.match(read('src/components/ReportSheet.vue'), /const now = gameNow\(\)/, '日报天数跟随刷新时间')
+  // 日报的「今天」只在这一个 ref 里取：hostView 用 todayRef 计算天数 / 剩余，跨过刷新时间会跟着变
+  assert.match(read('src/components/ReportSheet.vue'), /const todayRef = ref\(localToday\(\)\)/, '日报的「今天」跟随刷新时间')
+  assert.match(read('src/components/ReportSheet.vue'), /hostView\(task, \{ today: todayRef\.value \}\)/, '日报的托管天数 / 剩余来自统一视图')
   assert.match(read('src/views/AccountPage.vue'), /const todayStr = ref\(localToday\(\)\)/, '代办「今日已确认」跟随刷新时间')
   assert.match(read('src/data/storage.js'), /DAILY_RESET: 'tr-daily-reset'/, '独立存储键')
 })

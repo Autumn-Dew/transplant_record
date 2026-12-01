@@ -15,7 +15,7 @@
           @click="handleConfirm"
         >{{ confirmBtnText }}</button>
         <button class="rc-global-btn" @click="resetAll">{{ templateText('btnReset', '重置') }}</button>
-        <button class="rc-global-btn" :title="'每日汇报的主题与背景（当前：' + reportTheme.label + ' / ' + reportBg.label + '）'" @click="stylePanelOpen = true">{{ templateText('btnAppearance', '外观') }}</button>
+        <span class="rp-look-btn"><button class="rc-global-btn" :title="'每日汇报的主题与背景（当前：' + reportTheme.label + ' / ' + reportBg.label + '）'" @click="stylePanelOpen = true">{{ templateText('btnAppearance', '外观') }}</button></span>
         <button class="rc-global-btn" title="编辑日报模板（临时修改，可存为全局预设）" @click="templatePanelOpen = true">{{ templateText('btnTemplate', '模板') }}</button>
         <button v-if="copyTextEnabled" class="rc-global-btn" title="把当天日报拼成一段文字（发微信/QQ 用）" @click="copyTextReport">复制文字</button>
         <!-- 托管进度：放在按钮右侧 -->
@@ -92,12 +92,27 @@
       <div
       class="rp-wrap"
       ref="wrapRef"
-      :class="[
-        `rp-theme-${reportTheme.id}`,
-        reportBg && reportBg.skinId ? `rp-bg-skin-${reportBg.skinId}` : '',
-      ]"
-      :style="reportBg && reportBg.bg ? { background: reportBg.bg } : null"
+      :class="canvasBgClasses"
+      :style="canvasBgStyle"
     >
+        <!-- 画布分区：导入的图片按区域切块当底图，分割线画在区域边界上。
+             分区层绝对定位铺满（inset: 0）、z-index 落在最底层，不参与排版，
+             尺寸也不受主题影响 —— 导出时和画布一起进图。
+             外面这层 .rp-inner 只是为了给分区层一个定位基准 + 独立层叠上下文：
+             .rp-wrap 自己不设 position，免得改变各主题绝对定位装饰原有的基准。 -->
+        <div class="rp-inner" ref="zoneInnerRef">
+        <div class="rp-zones" v-if="zoneNodes.length" aria-hidden="true">
+          <div v-for="z in zoneNodes" :key="z.id" class="rp-zone" :style="z.style">
+            <span v-if="z.dim > 0" class="rp-zone-dim" :style="{ opacity: z.dim / 100 }"></span>
+            <span v-if="z.line" class="rp-zone-line" :class="'is-' + z.lineSide" :style="z.lineStyle"></span>
+          </div>
+        </div>
+
+        <!-- 正文整体抬一层：只在这一层建立层叠上下文，别逐个元素加 z-index ——
+             逐个加会把 .rp-meta 变成层叠上下文，日报里的下拉面板
+             （position: fixed + 大 z-index）就会被下方的卡片盖住。 -->
+        <div class="rp-content">
+
         <!-- Title -->
         <div class="rp-title-row">
           <div class="rp-title" contenteditable ref="titleRef">{{ titleText }}</div>
@@ -106,10 +121,12 @@
             <span class="rp-author-name">{{ currentAuthor }}</span>
           </div>
         <div class="rp-game-tabs">
+          <!-- 游戏页签：导出图里也要完整显示 —— 当前游戏实心、其它描边，
+               所以这里不再挂「导出时隐藏」的标记 -->
           <button
             v-for="g in reportGames"
             :key="g.id"
-            :class="{ active: reportGame === g.id, 'rp-no-export': reportGame !== g.id }"
+            :class="{ active: reportGame === g.id }"
             @click="switchGame(g.id)"
           >{{ g.name }}</button>
         </div>
@@ -120,10 +137,10 @@
           <span class="rp-no-export" v-if="hostingOptions.length">
             <SelectBox v-model="selectedTaskId" :options="hostingOptions" placeholder="选择托管项目" width="300px" @change="applyTask" />
           </span>
-          <span>{{ templateText('metaPrefix', '托管：第') }}</span><input type="number" v-model.number="curDay" class="rp-inp rp-num" min="1" />
-          <span>/</span><input type="number" v-model.number="totalDays" class="rp-inp rp-num" min="1" />
-          <span>{{ templateText('metaDaysSuffix', '天（') }}</span><input type="date" v-model="dateFrom" class="rp-inp rp-date-sm" />
-          <span>—</span><input type="date" v-model="dateTo" class="rp-inp rp-date-sm" />
+          <span>{{ templateText('metaPrefix', '托管：第') }}</span><input type="number" class="rp-inp rp-num" :value="hostMeta.day" readonly tabindex="-1" title="第几天跟随所选托管项目；要改请到项目详情里改" />
+          <span>/</span><input type="number" class="rp-inp rp-num" :value="hostMeta.total" readonly tabindex="-1" title="托管天数跟随项目" />
+          <span>{{ templateText('metaDaysSuffix', '天（') }}</span><input type="date" class="rp-inp rp-date-sm" :value="hostMeta.start" readonly tabindex="-1" title="开始日跟随项目" />
+          <span>—</span><input type="date" class="rp-inp rp-date-sm" :value="hostMeta.end" readonly tabindex="-1" title="结束日跟随项目" />
           <span>{{ templateText('metaClose', '）') }}</span>
         </div>
 
@@ -178,7 +195,7 @@
                       :value="t.value"
                       class="rp-inp rp-cell-wide"
                       placeholder="填写"
-                      @input="t.value = $event.target.value"
+                      @input="setOneshotValue(t, $event.target.value)"
                     />
                     <template v-else-if="t.kind !== 'text'">
                       <label class="rp-radio"><input type="radio" :name="uid + '_d_' + i" :checked="t.done === true" @change="setRowState('daily', t.label, { done: true })" /><span class="rp-radio-box"></span>完成</label>
@@ -222,7 +239,7 @@
                       :value="t.value"
                       class="rp-inp rp-cell-wide"
                       placeholder="填写"
-                      @input="t.value = $event.target.value"
+                      @input="setOneshotValue(t, $event.target.value)"
                     />
                     <template v-else-if="t.kind !== 'text'">
                       <label class="rp-radio"><input type="radio" :name="uid + '_w_' + i" :checked="t.done === true" @change="setRowState('weekly', t.label, { done: true })" /><span class="rp-radio-box"></span>完成</label>
@@ -301,6 +318,8 @@
             </template>
           </div>
         </div>
+        </div><!-- /.rp-content -->
+        </div><!-- /.rp-inner -->
       </div>
     </div>
 
@@ -360,6 +379,7 @@
           </div>
 
           <p class="detail-section">画布背景 · 只决定底层，不改内容样式</p>
+          <p class="rp-look-tip" v-if="zonesActive">当前开着「画布背景图」，这一段暂时不生效 —— 关掉背景图就会恢复。</p>
           <div class="rp-look-wrap">
             <div class="rp-look-row">
               <div
@@ -398,6 +418,7 @@
         <div class="rp-look-foot">
           <button class="rp-classic-btn" @click="exportLook" title="把当前外观导出成 .json 皮肤包；内置外观也能导出，导出的 CSS 可以直接改">导出外观</button>
           <button class="rp-classic-btn" @click="importSkin" title="选一个 .json 皮肤包导入；导入后可在列表里直接套用或删除">导入皮肤</button>
+          <button class="rp-classic-btn" @click="downloadSkinExample" title="下载一份皮肤包示例（含变量清单与写法约定），可交给别的 agent 照着改">下载示例</button>
           <button
             class="rp-classic-btn"
             :class="{ active: isClassicLook }"
@@ -405,6 +426,107 @@
             @click="applyClassicLook"
           >经典外观</button>
         </div>
+
+        <!-- 画布背景图：导入图片，切栏取景 + 分割线。
+             和上面「画布背景」互斥（开着它就不再套用背景选择）；
+             素材是图片，所以不进外观包，只在本机存、按游戏各存一套。 -->
+        <p class="detail-section">画布背景图 · 导入图片，切栏 + 每栏各自取景 + 分割线</p>
+        <p class="rp-look-tip">开启后不再使用上面的「画布背景」（两者互斥）；图片压到 1600px 存在本机、不随外观导出；区域方案按游戏各存一套，图片取景永远等比、不会拉变形。</p>
+        <div class="rp-zone-panel">
+          <div class="rp-zone-bar">
+            <button class="rp-classic-btn" :class="{ active: zonesState.on }" @click="toggleZones">{{ zonesState.on ? '背景图 · 开' : '背景图 · 关' }}</button>
+            <button class="rp-classic-btn" @click="pickZoneImages">导入图片素材</button>
+            <button class="rp-classic-btn" :disabled="zonesState.zones.length >= MAX_ZONES" @click="addZone">+ 添加区域</button>
+            <button class="rp-classic-btn" :class="{ active: zonePanelOpen }" @click="zonePanelOpen = !zonePanelOpen">{{ zonePanelOpen ? '收起设置' : '展开设置' }}</button>
+            <span class="rp-zone-usage">{{ zoneUsageText }}</span>
+          </div>
+
+          <template v-if="zonePanelOpen">
+            <!-- 图库：点一张就指派给当前选中的区域 -->
+            <div class="rp-zone-lib" v-if="zoneImages.length">
+              <div
+                v-for="img in zoneImages"
+                :key="img.id"
+                class="rp-zone-lib-item"
+                :class="{ active: cropZone && cropZone.imageId === img.id }"
+              >
+                <img :src="img.dataUrl" alt="" class="rp-zone-lib-img" :title="'点一下填进「' + (cropZone ? '区域 ' + (zonesState.zones.findIndex(z => z.id === cropZone.id) + 1) : '新区域') + '」'" @click="assignZoneImage(img.id)" />
+                <span class="rp-zone-lib-name" :title="img.name">{{ img.name }}</span>
+                <button class="rp-zone-del" title="删掉这张图" @click.stop="deleteZoneImage(img.id)">×</button>
+              </div>
+            </div>
+            <p class="rp-zone-empty" v-else>还没有图片：点「导入图片素材」，导入后点缩略图就填进当前区域。</p>
+
+            <!-- 区域：点一行选中它，下面只显示选中那行的细节，列表不会越拉越长 -->
+            <div class="rp-zone-list" v-if="zonesState.zones.length">
+              <div
+                v-for="(z, i) in zonesState.zones"
+                :key="z.id"
+                class="rp-zone-item"
+                :class="{ active: cropZoneId === z.id }"
+                @click="selectZone(z.id)"
+              >
+                <div class="rp-zone-item-top">
+                  <span class="rp-zone-cap">区域 {{ i + 1 }}</span>
+                  <span class="rp-zone-geo">{{ Math.round(z.w) }}% × {{ Math.round(z.h) }}%</span>
+                  <span class="rp-zone-src" :title="imageNameOf(z.imageId)">{{ imageNameOf(z.imageId) }}</span>
+                  <button class="rp-zone-del" title="删掉这个区域" @click.stop="removeZone(z.id)">×</button>
+                </div>
+                <div class="rp-zone-detail" v-if="cropZoneId === z.id">
+                  <div class="rp-zone-sliders">
+                    <label>左<input type="range" min="0" max="95" :value="z.x" @input="setZoneRect(z, { x: +$event.target.value })" /><b>{{ Math.round(z.x) }}</b></label>
+                    <label>宽<input type="range" min="10" max="100" :value="z.w" @input="setZoneRect(z, { w: +$event.target.value })" /><b>{{ Math.round(z.w) }}</b></label>
+                    <label>上<input type="range" min="0" max="95" :value="z.y" @input="setZoneRect(z, { y: +$event.target.value })" /><b>{{ Math.round(z.y) }}</b></label>
+                    <label>高<input type="range" min="10" max="100" :value="z.h" @input="setZoneRect(z, { h: +$event.target.value })" /><b>{{ Math.round(z.h) }}</b></label>
+                    <label>压暗<input type="range" min="0" max="80" :value="z.dim" @input="setZoneDim(z, +$event.target.value)" /><b>{{ Math.round(z.dim) }}</b></label>
+                    <button class="rp-zone-mini" title="这一栏铺满整幅画布" @click.stop="fillZone(z)">铺满</button>
+                  </div>
+                  <div class="rp-zone-divrow">
+                    <span class="rp-zone-cap">分割线</span>
+                    <button
+                      v-for="s in DIVIDER_OPTIONS"
+                      :key="s.value"
+                      class="rp-zone-mini"
+                      :class="{ on: z.divider.side === s.value }"
+                      @click.stop="setDivider(z, { side: s.value })"
+                    >{{ s.label }}</button>
+                    <input type="range" min="1" max="12" :value="z.divider.width" title="线宽" @input="setDivider(z, { width: +$event.target.value })" />
+                    <input type="color" class="rp-zone-color" :value="z.divider.color || '#0878E8'" title="分割线颜色" @input="setDivider(z, { color: $event.target.value })" />
+                    <button class="rp-zone-mini" :class="{ on: !z.divider.color }" title="用当前内容主题的主色" @click.stop="setDivider(z, { color: '' })">跟随主题</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p class="rp-zone-empty" v-else>还没有区域：点「+ 添加区域」，或直接开「背景图」用一个整幅区域。</p>
+
+            <!-- 取景：图上拖框 / 拖角等比缩放 / 空白处拖出新框，右侧滑块微调 -->
+            <div class="rp-crop" v-if="cropZone">
+              <div class="rp-crop-stage"
+                   ref="cropStageRef"
+                   @pointerdown="onCropDown"
+                   @pointermove="onCropMove"
+                   @pointerup="onCropUp"
+                   @pointercancel="onCropUp"
+              >
+                <img v-if="cropImage" :src="cropImage.dataUrl" class="rp-crop-img" alt="" draggable="false" />
+                <div v-else class="rp-crop-none">这个区域还没有图片：点上面的缩略图填进来</div>
+                <span class="rp-crop-box" :style="cropBoxStyle" @pointerdown.stop="onCropBoxDown">
+                  <span class="rp-crop-handle" @pointerdown.stop="onCropHandleDown"></span>
+                </span>
+              </div>
+              <div class="rp-crop-side">
+                <span class="rp-zone-cap">铺进区域的效果（等比）</span>
+                <div class="rp-crop-preview" :style="[cropPreviewStyle, { aspectRatio: cropPreviewAspect }]"></div>
+                <label class="rp-crop-row">缩放<input type="range" :min="cropWidthBounds.min" :max="cropWidthBounds.max" :value="cropScaleValue" @input="setCropScale(+$event.target.value)" /></label>
+                <label class="rp-crop-row">水平<input type="range" min="0" :max="cropRangeX" :value="cropShown ? Math.round(cropShown.x) : 0" @input="setCropAxis('x', +$event.target.value)" /></label>
+                <label class="rp-crop-row">垂直<input type="range" min="0" :max="cropRangeY" :value="cropShown ? Math.round(cropShown.y) : 0" @input="setCropAxis('y', +$event.target.value)" /></label>
+                <button class="rp-zone-mini" title="取景回到整张图" @click="resetCrop">整张图</button>
+              </div>
+            </div>
+          </template>
+          <p class="rp-zone-empty" v-else>展开设置可以导入图片、切栏、调取景与分割线。</p>
+        </div>
+
         <!-- 周几提示：给每一天配一句提示，当天的会显示在工具栏右上角方框左边 -->
         <p class="detail-section">周几提示 · 当天那一句会显示在工具栏右上角的方框左边</p>
         <div class="rp-week-grid">
@@ -429,9 +551,8 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from
 import SelectBox from '@/components/SelectBox.vue'
 import ReportTemplatePanel from '@/components/ReportTemplatePanel.vue'
 import { maskAccount, getDisplayName } from '@/composables/useMask'
-import { fmtDate as toDateStr, addMonth, isYmd, todayLocal, gameNow } from '@/utils/date'
 import { completeTaskById, localToday } from '@/utils/taskComplete'
-import { hostProgress, isHosting, isClosed, daysLeftTo } from '@/domain/project.js'
+import { hostView, hostAlert, hostLeftLabel, isHosting, isClosed } from '@/domain/project.js'
 import { percentOf, progressColorByPercent, segmentsByPercent, SEGMENT_TOTAL } from '@/utils/progress.js'
 import { projectsRepo, gamesRepo } from '@/data/repos.js'
 import { findGame, gameKeyOf, gameNameOf, usableGames } from '@/domain/games.js'
@@ -442,14 +563,20 @@ import { readCountdownMap, writeCountdown, countdownToday } from '@/data/report-
 import { readRuntimeMap, writeRuntime } from '@/data/report-runtime.js'
 import { REPORT_TEXT_FIELDS, fillReportVars } from '@/domain/report-template.js'
 import { updateGame } from '@/services/gameService.js'
-import { updateProject } from '@/services/projectService.js'
+import { updateProject, reconcileMissedDays } from '@/services/projectService.js'
 import { KEYS, readJSON, writeJSON } from '@/data/storage.js'
 import { REPORT_BACKGROUNDS, CLASSIC_REPORT_BG, readReportBg, writeReportBg, findReportBg, bgTone } from '@/data/report-backgrounds.js'
+import {
+  readZoneImages, writeZoneImages, addZoneImage, removeZoneImage, purgeZoneImageRefs,
+  fileToZoneImage, zoneImagesChars,
+  readZones, writeZones, makeZone, evenZones, zoneBackgroundStyle, dividerStyle, dividerSide,
+  cropToBackground, cropAspect, cropWidthRange, normalizeCrop, MAX_ZONES, MAX_ZONE_IMAGES,
+} from '@/data/report-zones.js'
 import { readWeekdayMarks, writeWeekdayMarks, WEEKDAY_NAMES, WEEKDAY_ORDER, todayWeekday, todayDateText } from '@/data/report-weekday.js'
 import { copyText as copyToClipboard } from '@/utils/clipboard.js'
 import { readCopyTextEnabled, COPY_BTN_EVENT } from '@/data/report-copy-btn.js'
 import { warn } from '@/utils/devlog.js'
-import { readSkins, writeSkins, parseSkinPackage, scopeSkinCss, skinThemeClass, skinBgClass } from '@/data/report-skins.js'
+import { readSkins, writeSkins, parseSkinPackage, scopeSkinCss, skinThemeClass, skinBgClass, SKIN_CSS_VARS, buildSkinExample } from '@/data/report-skins.js'
 import { REPORT_THEMES, CLASSIC_REPORT_THEME, readReportTheme, writeReportTheme, findReportTheme } from '@/data/report-themes.js'
 import { useConfirmClick, CONFIRM_TIMES } from '@/composables/useConfirmClick.js'
 import { APP_SIGN } from '@/data/app-info.js'
@@ -500,10 +627,25 @@ function onCopyBtnChanged() { copyTextEnabled.value = readCopyTextEnabled() }
 onMounted(() => {
   window.addEventListener(COPY_BTN_EVENT, onCopyBtnChanged)
   mountSkinStyles()
+  // 画布长宽比随窗口变化：取景框的等比约束要用到它
+  if (zoneInnerRef.value && typeof ResizeObserver !== 'undefined') {
+    zoneInnerRO = new ResizeObserver(entries => {
+      const r = entries[0] && entries[0].contentRect
+      if (!r || !(r.width > 0) || !(r.height > 0)) return
+      const next = r.width / r.height
+      // 变化不到 0.5% 不重算：拖窗口时这里一秒能回调几十次，没必要每次都重排底图
+      if (Math.abs(next - canvasRatio.value) / canvasRatio.value < 0.005) return
+      canvasRatio.value = next
+    })
+    zoneInnerRO.observe(zoneInnerRef.value)
+  }
 })
 onUnmounted(() => {
   window.removeEventListener(COPY_BTN_EVENT, onCopyBtnChanged)
   clearSkinStyles()
+  if (zoneInnerRO) { zoneInnerRO.disconnect(); zoneInnerRO = null }
+  if (cropMoveRaf) { cancelAnimationFrame(cropMoveRaf); cropMoveRaf = 0 }
+  flushZones()
 })
 
 // ── 纯文字版日报（紧凑版）──
@@ -514,7 +656,7 @@ function textOfEl(el) {
 function buildTextReport() {
   const game = reportGames.value.find(g => g.id === reportGame.value) || null
   const gameName = (game && game.name) || ''
-  const task = selectedTask.value
+  const task = hostTask.value
   const lines = []
 
   // 抬头：日期 · 游戏 · 项目（账号）
@@ -530,11 +672,10 @@ function buildTextReport() {
   // 汇报人 / 托管进度（各一行）
   lines.push('汇报人：' + (currentAuthor.value || '—'))
   if (task) {
-    const p = hostProgress(task)
-    const host = task.host || {}
+    const p = hostView(task, { today: todayRef.value })
     const seg = []
     if (p && p.planned) seg.push('进度 ' + p.completed + '/' + p.planned + ' 次')
-    if (host.startDate && host.endDate) seg.push(host.startDate + ' ~ ' + host.endDate)
+    if (p.startDate && p.endDate) seg.push(p.startDate + ' ~ ' + p.endDate)
     if (seg.length) lines.push('托管：' + seg.join(' · '))
   }
 
@@ -607,6 +748,9 @@ function mountSkinStyles() {
     if (k.theme && k.theme.css) {
       const el = document.createElement('style')
       el.setAttribute('data-report-skin', 'theme:' + k.id)
+      // 皮肤里写什么就是什么：标题栏背景、底部粗线都交给作者自己决定。
+      // 系统只在「导出的模板 / 示例」里默认给 --rt-title-bg: transparent，
+      // 不在这里做任何强制覆盖。
       el.textContent = scopeSkinCss(k.theme.css, skinThemeClass(k.id))
       document.head.appendChild(el)
       skinStyles.set('theme:' + k.id, el)
@@ -614,7 +758,12 @@ function mountSkinStyles() {
     if (k.background && k.background.css) {
       const el = document.createElement('style')
       el.setAttribute('data-report-skin', 'bg:' + k.id)
-      el.textContent = scopeSkinCss(k.background.css, skinBgClass(k.id))
+      const cls = skinBgClass(k.id)
+      // 背景皮肤只做「底层」：伪元素一律压到 z-index 0，哪怕作者写了更高的值。
+      // 画布内容层（.rp-inner）固定在它之上，标题栏与游戏页签永远可读 ——
+      // 否则一份用 ::before 铺满画布的皮肤会把标题和页签吞掉。
+      const guard = `\n.${cls}.${cls}::before,\n.${cls}.${cls}::after { z-index: 0 !important; }\n`
+      el.textContent = scopeSkinCss(k.background.css, cls) + guard
       document.head.appendChild(el)
       skinStyles.set('bg:' + k.id, el)
     }
@@ -645,20 +794,423 @@ const stylePanelOpen = ref(false)
 function setReportBg(id) {
   reportBgId.value = writeReportBg(id, reportGame.value)
 }
+
+// ══════════ 画布分区（图片底图 + 分割线）══════════
+// 主题管内容样式、背景管整页底纹，分区再补一层：把画布横切成若干区域，
+// 每个区域从导入的图片里各自框选一块当底图，区域边界画分割线。
+// 图库是全局一份（tr-report-zone-images），分区方案按游戏存（tr-report-zones）。
+const zoneImages = ref(readZoneImages())
+const zonesState = reactive({ on: false, zones: [] })
+const cropZoneId = ref('')
+const cropStageRef = ref(null)
+/** 画布内容层（.rp-inner）：测宽度 / 高度算画布长宽比，取景等比要用 */
+const zoneInnerRef = ref(null)
+const canvasRatio = ref(1.5)
+let zoneInnerRO = null
+const zonePanelOpen = ref(false)
+const DIVIDER_OPTIONS = [
+  { value: 'none', label: '无' },
+  { value: 'left', label: '左' },
+  { value: 'right', label: '右' },
+  { value: 'top', label: '上' },
+  { value: 'bottom', label: '下' },
+]
+
+const clampPercent = (v, min, max) => {
+  const n = Number(v)
+  const safe = Number.isFinite(n) ? n : min
+  return Math.round(Math.min(max, Math.max(min, safe)) * 100) / 100
+}
+
+function loadZones(gameId) {
+  const own = readZones(gameId)
+  // 图库是全局的：切游戏时顺手重读一次，别的窗口 / 备份还原改过也能跟上
+  zoneImages.value = readZoneImages()
+  zonesState.on = own.on
+  zonesState.zones = own.zones
+  if (!own.zones.some(z => z.id === cropZoneId.value)) {
+    cropZoneId.value = own.zones.length ? own.zones[0].id : ''
+  }
+}
+/** 落盘用的是纯对象快照，拖拽 / 拉滑块的高频改动走 200ms 防抖 */
+function zoneSnapshot() {
+  return {
+    on: zonesState.on,
+    zones: zonesState.zones.map(z => ({ ...z, crop: { ...z.crop }, divider: { ...z.divider } })),
+  }
+}
+let zoneSaveTimer = null
+function saveZones(immediate = false) {
+  if (immediate) {
+    if (zoneSaveTimer) { clearTimeout(zoneSaveTimer); zoneSaveTimer = null }
+    writeZones(reportGame.value, zoneSnapshot())
+    return
+  }
+  if (zoneSaveTimer) clearTimeout(zoneSaveTimer)
+  zoneSaveTimer = setTimeout(() => {
+    zoneSaveTimer = null
+    writeZones(reportGame.value, zoneSnapshot())
+  }, 200)
+}
+function flushZones() {
+  if (!zoneSaveTimer) return
+  clearTimeout(zoneSaveTimer)
+  zoneSaveTimer = null
+  writeZones(reportGame.value, zoneSnapshot())
+}
+
+const zoneUsageText = computed(() => {
+  const kb = Math.round(zoneImagesChars(zoneImages.value) / 1024)
+  return `${zoneImages.value.length}/${MAX_ZONE_IMAGES} 张 · ${kb} KB`
+})
+
+/** 渲染用：把区域换算成绝对定位 + 底图样式（不改盒模型，导出跟着进图） */
+const zoneNodes = computed(() => {
+  if (!zonesState.on) return []
+  const byId = new Map(zoneImages.value.map(i => [i.id, i]))
+  return zonesState.zones.map(z => {
+    const img = byId.get(z.imageId) || null
+    const side = dividerSide(z)
+    // 取景框按「区域比例 ÷ 图片比例」等比修正：区域被拉宽 / 压扁后，
+    // 图片仍然只是等比放大裁切，不会被拉变形。
+    const crop = normalizeCrop(z.crop, cropAspect(z, img, canvasRatio.value))
+    return {
+      id: z.id,
+      style: zoneBackgroundStyle({ ...z, crop }, img),
+      dim: z.dim,
+      line: side !== 'none',
+      lineSide: side,
+      lineStyle: dividerStyle(z, side),
+    }
+  })
+})
+
+function imageNameOf(id) {
+  if (!id) return '未选图片'
+  const img = zoneImages.value.find(i => i.id === id)
+  return img ? img.name : '图片已删除'
+}
+
+// 「画布背景图」与原来的「画布背景」互斥：开着背景图时不再套用背景选择，
+// 否则两层底纹叠在一起，谁压谁全看运气。
+const zonesActive = computed(() => zoneNodes.value.length > 0)
+const canvasBgClasses = computed(() => {
+  const list = [`rp-theme-${reportTheme.value.id}`]
+  const bg = reportBg.value
+  if (!zonesActive.value && bg && bg.skinId) list.push(`rp-bg-skin-${bg.skinId}`)
+  return list
+})
+const canvasBgStyle = computed(() => {
+  if (zonesActive.value) return null
+  const bg = reportBg.value
+  return bg && bg.bg ? { background: bg.bg } : null
+})
+
+function selectZone(id) {
+  cropZoneId.value = id
+}
+
+function toggleZones() {
+  if (!zonesState.on && !zonesState.zones.length) {
+    const first = zoneImages.value[0]
+    const z = makeZone({ imageId: first ? first.id : '' })
+    zonesState.zones = [z]
+    cropZoneId.value = z.id
+  }
+  zonesState.on = !zonesState.on
+  // 打开就展开设置：开关本身只是个总闸，真正的操作都在下面
+  if (zonesState.on) zonePanelOpen.value = true
+  saveZones(true)
+}
+
+function addZone() {
+  if (zonesState.zones.length >= MAX_ZONES) return
+  const first = zoneImages.value[0]
+  const next = evenZones(zonesState.zones.concat(makeZone({ imageId: first ? first.id : '' })))
+  zonesState.zones = next
+  zonesState.on = true
+  cropZoneId.value = next[next.length - 1].id
+  saveZones(true)
+}
+
+function removeZone(id) {
+  const rest = zonesState.zones.filter(z => z.id !== id)
+  zonesState.zones = rest.length ? evenZones(rest) : []
+  if (!rest.length) zonesState.on = false
+  if (!rest.some(z => z.id === cropZoneId.value)) {
+    cropZoneId.value = rest.length ? rest[0].id : ''
+  }
+  saveZones(true)
+}
+
+function setZoneRect(zone, patch) {
+  if (!zone) return
+  const w = clampPercent(patch.w == null ? zone.w : patch.w, 10, 100)
+  const h = clampPercent(patch.h == null ? zone.h : patch.h, 10, 100)
+  zone.w = w
+  zone.h = h
+  zone.x = clampPercent(patch.x == null ? zone.x : patch.x, 0, 100 - w)
+  zone.y = clampPercent(patch.y == null ? zone.y : patch.y, 0, 100 - h)
+  // 区域比例变了，取景框的等比约束跟着变：顺手写回，免得下次打开才发现
+  const img = zoneImages.value.find(i => i.id === zone.imageId) || null
+  zone.crop = normalizeCrop(zone.crop, cropAspect(zone, img, canvasRatio.value))
+  saveZones()
+}
+
+function setZoneDim(zone, value) {
+  if (!zone) return
+  zone.dim = clampPercent(value, 0, 80)
+  saveZones()
+}
+
+/** 一键把这栏铺满整幅画布 */
+function fillZone(zone) {
+  if (!zone) return
+  setZoneRect(zone, { x: 0, y: 0, w: 100, h: 100 })
+}
+
+function setDivider(zone, patch) {
+  if (!zone) return
+  zone.divider = { ...zone.divider, ...patch }
+  saveZones()
+}
+
+/** 导入图片：压缩后进图库，并直接指派给当前区域 */
+function pickZoneImages() {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'image/*'
+  input.multiple = true
+  input.onchange = async () => {
+    const files = Array.from(input.files || [])
+    if (!files.length) return
+    let list = zoneImages.value
+    let lastId = ''
+    let failReason = ''
+    for (const file of files) {
+      const img = await fileToZoneImage(file)
+      if (!img.dataUrl) {
+        failReason = '这张图读不出来：' + (file.name || '未命名')
+        continue
+      }
+      const res = addZoneImage(list, {
+        name: (file.name || '图片').replace(/\.[^.]+$/, ''),
+        dataUrl: img.dataUrl,
+        w: img.w,
+        h: img.h,
+      }, { persist: false })
+      if (!res.ok) { failReason = res.reason; break }
+      list = res.list
+      lastId = res.id
+    }
+    // 批量导入只落一次盘：每写一次都要把整个图库序列化，多图时能省掉好几秒卡顿
+    zoneImages.value = list === zoneImages.value ? list : writeZoneImages(list)
+    if (lastId) assignZoneImage(lastId)
+    if (failReason) flashNotice(failReason)
+  }
+  input.click()
+}
+
+function assignZoneImage(id) {
+  const img = zoneImages.value.find(i => i.id === id) || null
+  if (!zonesState.zones.length) {
+    const z = makeZone({ imageId: id })
+    z.crop = normalizeCrop({ x: 0, y: 0, w: 100 }, cropAspect(z, img, canvasRatio.value))
+    zonesState.zones = [z]
+    cropZoneId.value = z.id
+  } else {
+    const target = cropZone.value || zonesState.zones[0]
+    target.imageId = id
+    // 换了图就回到「整张图铺满」，否则旧的取景框比例套在新图上会很怪
+    target.crop = normalizeCrop({ x: 0, y: 0, w: 100 }, cropAspect(target, img, canvasRatio.value))
+    cropZoneId.value = target.id
+  }
+  zonesState.on = true
+  saveZones(true)
+}
+
+function deleteZoneImage(id) {
+  zoneImages.value = removeZoneImage(zoneImages.value, id)
+  for (const z of zonesState.zones) if (z.imageId === id) z.imageId = ''
+  // 其它游戏里引用这张图的区域也一并清掉，免得那边停在「图片已删除」
+  purgeZoneImageRefs(id)
+  saveZones(true)
+}
+
+/* ── 取景：图上的百分比矩形（宽高由区域比例锁定，只等比缩放） ── */
+const cropZone = computed(() => zonesState.zones.find(z => z.id === cropZoneId.value) || null)
+const cropImage = computed(() => {
+  const z = cropZone.value
+  if (!z || !z.imageId) return null
+  return zoneImages.value.find(i => i.id === z.imageId) || null
+})
+/** 当前区域该有的取景框宽高比 */
+const cropAspectNow = computed(() => cropAspect(cropZone.value, cropImage.value, canvasRatio.value))
+const cropWidthBounds = computed(() => cropWidthRange(cropAspectNow.value))
+/** 显示的取景框：始终是等比修正后的那份 */
+const cropShown = computed(() => (cropZone.value ? normalizeCrop(cropZone.value.crop, cropAspectNow.value) : null))
+const cropBoxStyle = computed(() => {
+  const c = cropShown.value
+  if (!c) return null
+  return { left: c.x + '%', top: c.y + '%', width: c.w + '%', height: c.h + '%' }
+})
+const cropPreviewStyle = computed(() => {
+  const style = {}
+  const c = cropShown.value
+  if (cropImage.value && c) {
+    const bg = cropToBackground(c)
+    style.backgroundImage = `url("${cropImage.value.dataUrl}")`
+    style.backgroundSize = bg.backgroundSize
+    style.backgroundPosition = bg.backgroundPosition
+    style.backgroundRepeat = 'no-repeat'
+  }
+  return style
+})
+const cropScaleValue = computed(() => (cropShown.value ? Math.round(cropShown.value.w) : 100))
+/** 预览块的宽高比 = 区域在画布上的真实像素比例，这样预览就是最终效果 */
+const cropPreviewAspect = computed(() => {
+  const z = cropZone.value
+  if (!z || !z.h) return 1
+  const r = (canvasRatio.value || 1) * (z.w / z.h)
+  return Number.isFinite(r) && r > 0 ? r : 1
+})
+const cropRangeX = computed(() => (cropShown.value ? Math.round(100 - cropShown.value.w) : 0))
+const cropRangeY = computed(() => (cropShown.value ? Math.round(100 - cropShown.value.h) : 0))
+
+/** persist=false 用于拖拽过程中：只改内存，松手时一次落盘 */
+function setCrop(zone, patch, persist = true) {
+  if (!zone) return
+  const img = zoneImages.value.find(i => i.id === zone.imageId) || null
+  const ratio = cropAspect(zone, img, canvasRatio.value)
+  zone.crop = normalizeCrop({ ...zone.crop, ...patch }, ratio)
+  if (persist) saveZones()
+}
+function setCropScale(value) {
+  const z = cropZone.value
+  if (!z) return
+  setCrop(z, { w: clampPercent(value, 1, 100) })
+}
+function setCropAxis(axis, value) {
+  const z = cropZone.value
+  if (!z) return
+  setCrop(z, { [axis]: value })
+}
+/** 一键回到整张图 */
+function resetCrop() {
+  const z = cropZone.value
+  if (!z) return
+  setCrop(z, { x: 0, y: 0, w: 100 })
+}
+
+const cropDrag = { mode: '', startX: 0, startY: 0, origin: null, ratio: 1 }
+
+function stagePoint(e) {
+  const el = cropStageRef.value
+  if (!el) return null
+  const r = el.getBoundingClientRect()
+  if (!r.width || !r.height) return null
+  return {
+    x: clampPercent(((e.clientX - r.left) / r.width) * 100, 0, 100),
+    y: clampPercent(((e.clientY - r.top) / r.height) * 100, 0, 100),
+  }
+}
+function beginCropDrag(e, mode) {
+  const z = cropZone.value
+  const p = stagePoint(e)
+  if (!z || !p) return
+  e.preventDefault()
+  try { cropStageRef.value.setPointerCapture(e.pointerId) } catch { /* 老环境没有指针捕获 */ }
+  cropDrag.mode = mode
+  cropDrag.startX = p.x
+  cropDrag.startY = p.y
+  cropDrag.origin = { ...(cropShown.value || z.crop) }
+  cropDrag.ratio = cropAspectNow.value
+}
+function onCropDown(e) {
+  const z = cropZone.value
+  const p = stagePoint(e)
+  if (!z || !p) return
+  beginCropDrag(e, 'new')
+  setCrop(z, { x: p.x, y: p.y, w: cropWidthBounds.value.min }, false)
+}
+function onCropBoxDown(e) { beginCropDrag(e, 'move') }
+function onCropHandleDown(e) { beginCropDrag(e, 'resize') }
+// 拖拽按帧合并：pointermove 一秒能来上百次，每次都重排底图会明显卡顿
+let cropMoveRaf = 0
+let cropMoveEvent = null
+function onCropMove(e) {
+  cropMoveEvent = e
+  if (cropMoveRaf) return
+  cropMoveRaf = requestAnimationFrame(() => {
+    cropMoveRaf = 0
+    const ev = cropMoveEvent
+    cropMoveEvent = null
+    if (ev) applyCropMove(ev)
+  })
+}
+function applyCropMove(e) {
+  const z = cropZone.value
+  if (!z || !cropDrag.mode) return
+  const p = stagePoint(e)
+  if (!p) return
+  const o = cropDrag.origin
+  const dx = p.x - cropDrag.startX
+  const dy = p.y - cropDrag.startY
+  if (cropDrag.mode === 'move') {
+    // 平移：宽高不动，位置夹在图片范围内
+    setCrop(z, { x: o.x + dx, y: o.y + dy, w: o.w }, false)
+  } else if (cropDrag.mode === 'resize') {
+    // 只按水平位移改宽，高由比例派生 —— 永远等比
+    setCrop(z, { x: o.x, y: o.y, w: o.w + dx }, false)
+  } else {
+    // 拖出新框：取两个方向里更长的那条，反推宽度，保证框覆盖拖拽范围
+    const ratio = cropDrag.ratio > 0 ? cropDrag.ratio : 1
+    const w = Math.max(Math.abs(dx), Math.abs(dy) * ratio)
+    setCrop(z, {
+      x: Math.min(cropDrag.startX, p.x),
+      y: Math.min(cropDrag.startY, p.y),
+      w,
+    }, false)
+  }
+}
+function onCropUp() {
+  // 松手前把还没跑的那一帧补上，避免最后几像素被丢掉
+  if (cropMoveRaf) { cancelAnimationFrame(cropMoveRaf); cropMoveRaf = 0 }
+  if (cropMoveEvent) {
+    const ev = cropMoveEvent
+    cropMoveEvent = null
+    applyCropMove(ev)
+  }
+  const z = cropZone.value
+  if (z && cropDrag.mode === 'new') {
+    const c = z.crop
+    // 只是点了一下（没拖出框）：恢复成整张图，避免留下一个最小的点
+    if (c.w <= cropWidthBounds.value.min + 1) {
+      setCrop(z, cropDrag.origin || { x: 0, y: 0, w: 100 }, false)
+    }
+  }
+  cropDrag.mode = ''
+  cropDrag.origin = null
+  cropMoveEvent = null
+  if (z) saveZones(true)
+}
+
 // ── 导入皮肤包 ──
 // 导出当前外观为皮肤包 JSON。
 //   · 当前用的是导入的皮肤 → 原样导出（无损往返）
 //   · 当前用的是内置主题   → 从计算样式里读 --rt-* 变量，生成等价 CSS，
 //     这样内置外观也能被导出、改、再导入，不用手抄 30 多个变量。
-const RT_VAR_NAMES = [
-  '--rt-canvas', '--rt-ink', '--rt-ink-dim',
-  '--rt-title-bg', '--rt-title-fg', '--rt-tab-edge', '--rt-tab-fg', '--rt-tab-on-bg', '--rt-tab-on-fg',
-  '--rt-card-bg', '--rt-card-edge', '--rt-head-bg', '--rt-head-fg', '--rt-head-rule',
-  '--rt-meta-bg', '--rt-meta-fg', '--rt-meta-edge', '--rt-meta-bar',
-  '--rt-inp-bg', '--rt-inp-fg', '--rt-inp-edge',
-  '--rt-radio', '--rt-radio-checked', '--rt-accent',
-  '--rt-row-rule', '--rt-row-alt', '--rt-img-edge', '--rt-btn-edge', '--rt-btn-on-bg', '--rt-btn-on-fg',
-]
+// 变量清单只在 report-skins.js 维护一份（SKIN_CSS_VARS），这里直接引用。
+const RT_VAR_NAMES = SKIN_CSS_VARS
+
+/** 一键下载皮肤包示例：交给别的 agent / 自己照着改 */
+function downloadSkinExample() {
+  const pkg = buildSkinExample()
+  downloadBlob(
+    new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }),
+    '日报皮肤-示例.json',
+  )
+}
 
 function safeFilePart(text) {
   return String(text || '').replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 40) || '外观'
@@ -682,9 +1234,19 @@ function exportLook() {
   const wrap = document.querySelector('.rp-wrap')
   if (!wrap) { flashNotice('找不到画布，无法导出外观'); return }
   const cs = getComputedStyle(wrap)
+  // 标题栏原本是否铺了底色？（有的主题用深色块托白字，导出时要一并处理字色）
+  const rawTitleBg = cs.getPropertyValue('--rt-title-bg').trim()
+  const titleBgIsPainted = !!rawTitleBg
+    && rawTitleBg !== 'transparent'
+    && !/^rgba?\([^)]*,\s*0(?:\.0+)?\s*\)$/.test(rawTitleBg)
+  const inkColor = cs.getPropertyValue('--rt-ink').trim() || '#0d0d0d'
 
   const varLines = RT_VAR_NAMES
     .map(name => {
+      // 标题栏不要背景色：皮肤包里统一写 transparent（原主题若带色块，导出后也去掉）
+      if (name === '--rt-title-bg') return '  --rt-title-bg: transparent;'
+      // 原来靠深色标题栏托白字的主题，去掉底色后要把字色换回正文色，否则白字看不见
+      if (name === '--rt-title-fg' && titleBgIsPainted) return '  --rt-title-fg: ' + inkColor + ';'
       const v = cs.getPropertyValue(name).trim()
       return v ? '  ' + name + ': ' + v + ';' : ''
     })
@@ -705,10 +1267,18 @@ function exportLook() {
 
   const themeLabel = (reportTheme.value && reportTheme.value.label) || '外观'
   const bgLabel = (reportBg.value && reportBg.value.label) || '背景'
+  // 导出的包也带上「画布结构 / 变量含义 / 安全边界」，
+  // 这样这份 JSON 直接丢给别的 agent 或朋友，对方不用看源码就能接着改。
+  const guide = buildSkinExample()
   const pkg = {
     type: 'transplant-report-skin',
     version: 1,
     name: themeLabel + ' + ' + bgLabel,
+    __说明: '从「' + themeLabel + '」导出。theme.css 是当前外观的变量快照，background.css 是当前画布底色；改完可以直接再导入。',
+    __画布结构: guide.__画布结构,
+    __变量: guide.__变量,
+    __安全边界: guide.__安全边界,
+    __约定: guide.__约定,
     theme: {
       label: themeLabel,
       tone: (reportTheme.value && reportTheme.value.tone) || 'light',
@@ -770,22 +1340,6 @@ function applyClassicLook() {
   setReportBg(CLASSIC_REPORT_BG.id)
 }
 
-const today = new Date()
-function fmtDate(d) {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-// 「今天」跟随设置里的每日刷新时间（默认 00:00），而不是自然日 0 点
-const todayStr = todayLocal()
-const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, today.getDate())
-const nextMonthStr = fmtDate(nextMonth)
-
-const curDay = ref(1)
-const totalDays = ref(30)
-const dateFrom = ref(todayStr)
-const dateTo = ref(nextMonthStr)
 const sanityLeft = ref('')
 const clueExtra = ref('好友位已送完')
 const efSanityLeft = ref('')
@@ -794,34 +1348,20 @@ const ntePixelLeft = ref('')
 const nteStaminaLeft = ref('')
 const nteGiftDone = ref(true)
 
-function calcDays() {
-  const [fy, fm, fd] = dateFrom.value.split('-').map(Number)
-  const [ty, tm, td] = dateTo.value.split('-').map(Number)
-  const from = new Date(fy, fm - 1, fd)
-  const to = new Date(ty, tm - 1, td)
-  // 天数含首尾（08-01 → 08-30 = 30 天），与托管天数口径统一
-  totalDays.value = Math.round((to - from) / (1000 * 60 * 60 * 24)) + 1
-  const now = gameNow()
-  const todayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const diff = Math.round((todayDate - from) / (1000 * 60 * 60 * 24)) + 1
-  curDay.value = Math.max(1, Math.min(diff, totalDays.value))
-}
-
-watch(dateFrom, (val) => {
-  if (programmaticDate) return
-  if (!val) return
-  const [fy, fm, fd] = val.split('-').map(Number)
-  const from = new Date(fy, fm - 1, fd)
-  const to = new Date(from)
-  to.setMonth(to.getMonth() + 1)
-  if (to.getDate() !== fd) to.setDate(0)
-  const ty = to.getFullYear()
-  const tm = String(to.getMonth() + 1).padStart(2, '0')
-  const td = String(to.getDate()).padStart(2, '0')
-  dateTo.value = `${ty}-${tm}-${td}`
-  calcDays()
+// 画布上的「第 X / Y 天（起—止）」全部**只读跟随所选托管项目**：
+// 口径统一由 domain 的 hostView 给（天数含首尾、第几天未开始为 0），
+// 这里不再自己按日期算，也不允许在日报上改 —— 要改就改项目本身。
+const hostMeta = computed(() => {
+  const t = hostTask.value
+  if (!t) return { day: '', total: '', start: '', end: '' }
+  const hv = hostView(t, { today: todayRef.value })
+  return {
+    day: hv.started ? hv.dayIndex : '',
+    total: hv.totalDays || '',
+    start: hv.startDate || '',
+    end: hv.endDate || '',
+  }
 })
-watch(dateTo, () => { calcDays() }, { immediate: true })
 
 // ── 托管项目选择（SelectBox + 脱敏）──
 // 托管项目列表直接跟着仓库走（computed，而不是 setup 时的一次性快照）：
@@ -875,12 +1415,10 @@ const hostingOptions = computed(() => {
       const name = getDisplayName(t) || maskAccount(t.account) || '未命名'
       const acct = maskAccount(t.account) || '—'
       const game = gameNameOfRecord(t)
-      // 剩余天数跟随托管进度（含首尾、暂停顺延），旧 remainingDays 仅作兜底
-      const hp = (t.status === 2 || t.hosting) ? hostProgress(t) : null
-      const days = hp
-        ? Math.max(0, hp.totalDays - hp.dayIndex + 1)
-        : ((t.remainingDays != null && t.remainingDays !== '') ? t.remainingDays : '—')
-      return { value: t.id, label: `${game} | ${name} | ${acct} | 剩余${days}天` }
+      // 剩余天数 / 今天到期 / 已过期：统一走 domain 的 hostView + hostLeftLabel
+      const hv = (t.status === 2 || t.hosting) ? hostView(t, { today: todayRef.value }) : null
+      const days = hv ? (hostLeftLabel(hv) || '—') : '—'
+      return { value: t.id, label: `${game} | ${name} | ${acct} | ${days}` }
     })
 })
 
@@ -902,25 +1440,45 @@ watch(hostingOptions, (opts) => {
 // ── 确认完成（同代肝代办）──
 const selectedTask = computed(() => hostingTasks.value.find(t => String(t.id) === String(selectedTaskId.value)) || null)
 
+// 画布上显示的项目：优先当前选中；今天确认过之后项目会从下拉里消失，
+// 但画布得继续显示它的真实数据（否则刚确认完就没法导出日报）。
+// 记住最后一次选中的 id，用 repo 里的最新数据 —— 别存快照，项目改了要跟着变。
+const lastTaskId = ref('')
+watch(selectedTask, (t) => { if (t) lastTaskId.value = String(t.id) })
+const hostTask = computed(() => {
+  const cur = selectedTask.value
+  if (cur) return cur
+  const id = lastTaskId.value
+  if (!id) return null
+  const p = projectsRepo.find(id)
+  if (!p || !isHosting(p)) return null
+  // 切到别的游戏页时不要拿上一个游戏的项目冒充
+  if (gameKeyOfRecord(p) !== reportGame.value) return null
+  return p
+})
+
 // 画布里的托管进度（次数口径，与「代肝代办」一致）
 const taskProgress = computed(() => {
-  const t = selectedTask.value
+  const t = hostTask.value
   if (!t) return null
-  const p = hostProgress(t)
-  const pct = percentOf(p && p.completed, p && p.planned)
-  if (!p || !p.planned) return null
-  const left = daysLeftTo(t)
-  const due = left != null && left <= 3 ? (left < 0 ? '已过期' : left === 0 ? '今天到期' : '剩 ' + left + ' 天') : ''
-  const dueLevel = left != null && left <= 3 ? (left <= 1 ? 'due-1' : left === 2 ? 'due-2' : 'due-3') : ''
-  const tip = pct >= 90 ? '，快结束了，注意续费/收尾' : pct >= 75 ? '，即将结束' : ''
+  const hv = hostView(t, { today: todayRef.value })
+  const pct = percentOf(hv && hv.completed, hv && hv.planned)
+  if (!hv || !hv.planned) return null
+  // 到期提示与列表页同一套口径：剩余天数不含今天
+  // 到期 / 做不完的警示：与「代肝代办」同一口径（hostAlert 同时看天数与次数）
+  //   两侧加粗 = 过期/今天到期/剩 3 天/做不完；中间加粗 = 剩 2 天；只有细框 = 剩 1 天/≥90%
+  const TONE_CLASS = { bars: 'due-1', mid: 'due-3', plain: 'due-2' }
+  const alert = hostAlert(hv)
+  const due = alert ? alert.full : ''
+  const dueLevel = alert ? (TONE_CLASS[alert.tone] || '') : ''
   return {
     pct,
     segments: segmentsByPercent(pct),
     color: progressColorByPercent(pct),
-    text: p.completed + '/' + p.planned + ' 次 ' + pct + '%',
+    text: hv.completed + '/' + hv.planned + ' 次 ' + pct + '%',
     due,
     dueLevel,
-    title: '已完成 ' + p.completed + '/' + p.planned + ' 次（' + pct + '%）' + tip + (due ? '｜' + due + '到期' : ''),
+    title: '已完成 ' + hv.completed + '/' + hv.planned + ' 次（' + pct + '%）' + (alert ? '｜' + alert.full : ''),
   }
 })
 // 备注：直接在日报里改，写回项目本身（新增记录与日报看到的是同一份）
@@ -983,28 +1541,16 @@ function applyTask() {
   // 自动切换到该项目对应的游戏页（game 可能存 id 也可能存名字，统一成 key 再比）
   const g = gameKeyOfRecord(t)
   if (g && g !== reportGame.value) switchGame(g)
-  // 日期：同步为托管项目的**真实起止**（含首尾天数）。
-  // 托管超过一个月时不再截到一个月的近似值 —— 天数与日期区间都按项目实际情况同步，
-  // 第几天由 calcDays 按「今天 − 开始日 + 1」算出。
-  const host = t.host || {}
-  const startStr = isYmd(host.startDate) ? host.startDate : (t.createdAt ? toDateStr(t.createdAt) : toDateStr(new Date()))
-  const endStr = isYmd(host.endDate) ? host.endDate : addMonth(startStr)
-  programmaticDate = true
-  dateFrom.value = startStr
-  dateTo.value = endStr
-  calcDays()
   // 资源：按**该项目所属游戏**重建资源项，并回填该项目上次记录的「变更后」数值。
   // 不做这一步的话：同游戏换项目时 reportGame 没变化 → watch 不触发 → 资源还停在上一个项目。
   const roll = loadRoll()[selectedTaskId.value] || {}
   resetResourcesForGame(g, roll)
   nextTick(() => {
-    programmaticDate = false
     // switchGame 会触发 watch(reportGame) 在本轮 flush 里重建一次资源项，
     // 这里按同一份 roll 再建一次，保证「选中项目 → 资源数据填入」不会被覆盖掉。
     resetResourcesForGame(g, roll)
   })
 }
-let programmaticDate = false
 
 // ── 任务行（按游戏缓存）──
 // 内容来自「数据管理 → 游戏与服务 → 日报预设」（见 domain/report-presets.js）：
@@ -1066,14 +1612,46 @@ function scheduleDraftSave() {
 // ── 任务行：由草稿的 daily/weekly 生成，勾选状态按游戏缓存 ──
 const rowsByGame = reactive({})
 
-function buildRows(items, kind) {
+// 单次行：内容只在这份日报里有效，不写任何存储（见 report-runtime 的分工）。
+// 但 rows 会被反复重建 —— 勾一下别的任务、填一格资源、改一下倒计时都会走到
+// syncRows，重建时 value 一开始写死成 ''，于是单次行里刚敲的字就被清空了。
+// 这里用组件内的会话表兜住：键是「卡片 + 行名 + 同名序号」，重建时按同一个键
+// 回填。不落盘（用普通对象，不参与响应式），页面关掉 / 组件卸载就自然清空。
+const oneshotSession = Object.create(null)
+
+function oneshotKeyOf(kind, row, nth) {
+  return kind + '|' + (row && row.label ? row.label : '') + '|' + nth
+}
+function readOneshot(gameId, key) {
+  const own = oneshotSession[gameId]
+  const v = own ? own[key] : undefined
+  return v == null ? '' : String(v)
+}
+/** 单次行输入：同一份渲染对象与会话表各写一次，重建后才能拿回来 */
+function setOneshotValue(row, value) {
+  if (!row) return
+  row.value = value
+  const gameId = reportGame.value
+  if (!gameId || !row.oneshotKey) return
+  const own = oneshotSession[gameId] || (oneshotSession[gameId] = Object.create(null))
+  own[row.oneshotKey] = value
+}
+
+function buildRows(items, kind, gameId) {
   // items 可能是旧格式的字符串数组，normalizeRows 统一成 { label, kind, visible }
   // 数据（勾选 / 文本）一律从按托管的运行时表取，模板只管这一行存不存在、叫什么、什么类型
+  const nthOf = new Map()
   return normalizeRows(items).map(row => {
+    // 同名行可以有多个，序号让每个单次行各有各的键
+    const nth = nthOf.get(row.label) || 0
+    nthOf.set(row.label, nth + 1)
     const base = { label: row.label, kind: row.kind, visible: row.visible }
     if (row.kind === 'countdown') return base
-    // 单次行：每天都是新的，不读也不写存储
-    if (row.kind === 'oneshot') return { ...base, value: '' }
+    // 单次行：每天都是新的，不读也不写运行时存储；只认组件内的会话表
+    if (row.kind === 'oneshot') {
+      const oneshotKey = oneshotKeyOf(kind, row, nth)
+      return { ...base, oneshotKey, value: readOneshot(gameId, oneshotKey) }
+    }
     if (row.kind === 'roll') return base
     const st = rowState(kind, row.label) || {}
     if (row.kind === 'text') return { ...base, value: st.value == null ? '' : String(st.value) }
@@ -1085,8 +1663,8 @@ function syncRows(gameId) {
   if (!gameId) return
   const tpl = draftFor(gameId)
   rowsByGame[gameId] = {
-    daily: buildRows(tpl.daily || [], 'daily'),
-    weekly: buildRows(tpl.weekly || [], 'weekly'),
+    daily: buildRows(tpl.daily || [], 'daily', gameId),
+    weekly: buildRows(tpl.weekly || [], 'weekly', gameId),
   }
 }
 
@@ -1241,25 +1819,27 @@ watch(() => reportGame.value, (id) => {
   if (!id) return
   reportThemeId.value = readReportTheme(id)
   reportBgId.value = readReportBg(id)
+  loadZones(id)
 }, { immediate: true })
 
 const reportVars = computed(() => {
-  const task = selectedTask.value;
-  const hp = task ? hostProgress(task) : null;
+  const task = hostTask.value;
+  const hv = task ? hostView(task, { today: todayRef.value }) : null;
   const today = todayRef.value || localToday();
   const dt = new Date(today + 'T00:00:00');
   return {
     sign: currentAuthor.value,
-    day: hp ? hp.dayIndex : curDay.value,
-    left: task ? (daysLeftTo(task) ?? '') : '',
-    total: hp ? hp.totalDays : '',
+    // 天数 / 剩余 / 日期一律取自 hostView（与列表页、详情页同一口径）
+    day: hv ? (hv.started ? hv.dayIndex : 0) : '',
+    left: hv && hv.daysLeft != null ? hv.daysLeft : '',
+    total: hv ? hv.totalDays : '',
     date: today,
     md: today ? today.slice(5) : '',
     weekday: Number.isFinite(dt.getTime()) ? (WEEKDAY_NAMES[dt.getDay()] || '') : '',
     game: currentGameName.value,
     project: (task && task.name) || '',
-    start: (task && task.host && task.host.startDate) || '',
-    end: (task && task.host && task.host.endDate) || '',
+    start: hv ? hv.startDate : '',
+    end: hv ? hv.endDate : '',
   };
 });
 
@@ -1390,9 +1970,7 @@ function onPlanEnter(e) {
 }
 
 function resetAll() {
-  dateFrom.value = todayStr
-  dateTo.value = nextMonthStr
-  calcDays()
+  // 托管日期 / 天数不再由日报维护（只读跟随项目），这里只清「当天可填写」的内容
   sanityLeft.value = ''
   clueExtra.value = '好友位已送完'
   efSanityLeft.value = ''
@@ -1444,7 +2022,11 @@ const dailyAllUndone = computed(() => {
 // 托管项目列表是 computed，删掉项目后这里会自动更新；refreshHosting 只刷新「今天」，
 // 让跨天后昨天已确认的项目重新回到列表里（ReportPage 切回本页时会调用）。
 // 设置里改了「每日刷新时间」也走同一条路：换成新的游戏日重新算一遍。
-function refreshHosting() { todayRef.value = localToday() }
+function refreshHosting() {
+  todayRef.value = localToday()
+  // 跨天 / 回到本页时补一次漏做（与代肝代办同一口径）
+  try { reconcileMissedDays({ today: todayRef.value }) } catch { /* 校正失败不影响浏览 */ }
+}
 onMounted(() => window.addEventListener('tr-daily-reset-changed', refreshHosting))
 
 // 导出流程（空字段填充 / 控件替换 / html2canvas / 下载与剪贴板）统一在
@@ -1453,7 +2035,7 @@ const { exportImage, shareImage, busy, lastError } = useReportExport({
   wrapRef, noteRef, planRef,
   resources,
   dailyAllUndone,
-  backgroundBase: () => reportBg.value.base,
+  backgroundBase: () => (zonesActive.value ? '#ffffff' : reportBg.value.base),
   onExported: () => {}, // 顺延改成手动按钮，导出不再自动改数据
 })
 
@@ -1481,24 +2063,28 @@ defineExpose({ refreshHosting })
   border: 1px solid var(--border-color); opacity: 0.3;
 }
 .rp-progress-seg.on { opacity: 1; }
-/* 临期：进度条加红边框 */
-/* 临期：细红边框；顶部用分段加粗表达紧急度（与代肝代办一致） */
+/* 临期：细边框 + 顶部一条分段加粗，三档用「颜色 + 长度」区分（与代肝代办一致）
+   可做 3 天 → 琥珀 + 中间一小段；可做 2 天 → 橙 + 中间大半段；可做 1 天 / 过期 → 红 + 两侧整段 */
 .rp-progress.is-due {
   position: relative;
-  border: 1px solid #d9534f;
+  border: 1px solid var(--due-color, #d9534f);
   padding: 2px 6px;
 }
 .rp-progress.is-due::before {
   content: '';
   position: absolute;
-  top: -1px; height: 3px;
+  top: -1px; height: 4px;
   display: none;
-  background: #d9534f;
+  background: var(--due-color, #d9534f);
 }
-.rp-progress.due-2::before { display: block; left: 30%; right: 30%; }
+.rp-progress.due-2 { --due-color: #c99a2e; }
+.rp-progress.due-3 { --due-color: #e07a2e; }
+.rp-progress.due-1 { --due-color: #d9534f; }
+.rp-progress.due-2::before { display: block; left: 42%; right: 42%; }
+.rp-progress.due-3::before { display: block; left: 25%; right: 25%; }
 .rp-progress.due-1::before {
   display: block; left: 0; right: 0;
-  background: linear-gradient(90deg, #d9534f 0 30%, transparent 30% 70%, #d9534f 70% 100%);
+  background: linear-gradient(90deg, var(--due-color) 0 40%, transparent 40% 60%, var(--due-color) 60% 100%);
 }
 /* ── 工具栏：左侧按钮分两排，右侧备注 + 日期 / 周几上下排列 ── */
 .rp-toolbar { align-items: flex-start; gap: 6px 12px; }
@@ -1626,6 +2212,50 @@ defineExpose({ refreshHosting })
 .rp-look-row > .rp-skin-cell > .rp-bg-card { width: 100%; }
 /* 弹窗里的分区标题收紧一点，保证整屏可见 */
 .rp-look .detail-section { padding: 8px 0 3px; }
+
+/* ── 画布分区面板：图库 + 区域列表 + 取景 ── */
+.rp-zone-panel { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.rp-zone-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rp-zone-bar .rp-classic-btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+.rp-zone-usage { font-family: var(--font-mono); font-size: 10px; opacity: 0.5; }
+.rp-zone-empty { margin: 0; font-family: var(--font-mono); font-size: 10px; opacity: 0.45; }
+/* 图库：点缩略图 = 指派给当前区域 */
+.rp-zone-lib { display: flex; gap: 6px; flex-wrap: wrap; }
+.rp-zone-lib-item { position: relative; width: 76px; display: flex; flex-direction: column; gap: 2px; }
+.rp-zone-lib-img { width: 76px; height: 46px; object-fit: cover; display: block; border: 1px solid var(--border-color); cursor: pointer; }.rp-zone-lib-item.active .rp-zone-lib-img { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rp-zone-lib-name { font-family: var(--font-mono); font-size: 9px; opacity: 0.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 区域列表 */
+.rp-zone-list { display: flex; flex-direction: column; gap: 4px; }
+.rp-zone-item { display: flex; flex-direction: column; gap: 3px; padding: 4px 6px; border: 1px solid var(--border-color); cursor: pointer; }
+.rp-zone-item.active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.rp-zone-item-top { display: flex; align-items: center; gap: 6px; }
+.rp-zone-cap { flex: 0 0 auto; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.6px; opacity: 0.75; }
+.rp-zone-geo { flex: 0 0 auto; font-family: var(--font-mono); font-size: 9px; opacity: 0.45; }
+.rp-zone-src { flex: 1; min-width: 0; font-size: 10px; opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-zone-detail { display: flex; flex-direction: column; gap: 3px; padding-top: 2px; border-top: 1px dashed var(--border-color); margin-top: 2px; }
+.rp-zone-sliders,
+.rp-zone-divrow { display: flex; align-items: center; gap: 3px 8px; flex-wrap: wrap; }
+.rp-zone-sliders label { display: flex; align-items: center; gap: 3px; font-family: var(--font-mono); font-size: 10px; opacity: 0.8; }
+.rp-zone-sliders label b { min-width: 20px; font-weight: 700; text-align: right; opacity: 0.6; }
+.rp-zone-sliders input[type="range"] { width: 74px; height: 12px; accent-color: var(--accent); }
+.rp-zone-divrow input[type="range"] { width: 52px; height: 12px; accent-color: var(--accent); }
+.rp-zone-mini { padding: 1px 6px; border: 1px solid var(--border-color); background: none; color: var(--text-primary); font-family: var(--font-mono); font-size: 10px; cursor: pointer; }
+.rp-zone-mini.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, #fff); }
+.rp-zone-color { width: 22px; height: 18px; padding: 0; border: 1px solid var(--border-color); background: none; cursor: pointer; }
+.rp-zone-del { flex: 0 0 auto; width: 16px; height: 16px; padding: 0; border: 1px solid var(--border-color); background: none; color: var(--text-primary); font-size: 12px; line-height: 1; cursor: pointer; }
+.rp-zone-lib-item .rp-zone-del { position: absolute; top: 0; right: 0; }
+.rp-zone-del:hover { background: #d00; border-color: #d00; color: #fff; }
+/* 取景：左边是原图上的框，右边是「铺满区域后的效果」 + 微调滑块 */
+.rp-crop { display: flex; gap: 10px; align-items: flex-start; }
+.rp-crop-stage { position: relative; flex: 1 1 auto; max-width: 60%; min-width: 0; overflow: hidden; border: 1px solid var(--border-color); line-height: 0; touch-action: none; cursor: crosshair; user-select: none; }
+.rp-crop-img { display: block; width: 100%; height: auto; pointer-events: none; }
+.rp-crop-none { display: flex; align-items: center; justify-content: center; height: 90px; padding: 0 10px; text-align: center; font-family: var(--font-mono); font-size: 10px; line-height: 1.5; opacity: 0.5; }
+.rp-crop-box { position: absolute; border: 1px solid var(--accent); box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.34); cursor: move; }
+.rp-crop-handle { position: absolute; right: -7px; bottom: -7px; width: 16px; height: 16px; background: var(--accent); border: 2px solid #fff; cursor: nwse-resize; }
+.rp-crop-side { flex: 0 0 38%; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rp-crop-preview { width: 100%; height: auto; max-height: 96px; border: 1px solid var(--border-color); background-color: var(--bg-secondary); }
+.rp-crop-row { display: flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 10px; opacity: 0.8; }
+.rp-crop-row input[type="range"] { flex: 1; min-width: 0; height: 12px; accent-color: var(--accent); }
 /* ── 主题卡：缩略图由主题变量渲染，能看出标题带 / 信息栏 / 卡片头的实际外观 ── */
 .rp-theme-card {
   display: flex; flex-direction: column; gap: 2px;
@@ -1746,13 +2376,43 @@ defineExpose({ refreshHosting })
 }
 /* 画布：布局完全固定（宽度 / 内边距 / 结构都不随主题变化） */
 .rp-wrap {
+  /* position 让「绝对定位的装饰」以画布为基准：主题的装订脊 / 档头、
+     以及导入皮肤的 ::before 背景层都按画布四边定位，而不是跑到窗口边缘去 */
+  position: relative;
   max-width: 920px; margin: 0 auto; padding: 24px; background: #fff;
   color: var(--rt-ink);
 }
+/* ── 画布分区：图片底图 + 分割线 ──
+   分区层要铺满画布，就得有个定位基准。这里用内层 .rp-inner 承担，而不是给
+   .rp-wrap 加 position —— 各主题的装订脊 / 档头都是「相对画布」的绝对定位
+   伪元素，动 .rp-wrap 会把它们挪位。
+   负 margin + 等值 padding：让 .rp-inner 的盒子正好等于整幅画布（含 .rp-wrap
+   的 24px 内边距），分区图才能顶到四条边，不会在四周留一圈白框。
+   z-index: 0（不用负值）+ 内容抬到 1：html2canvas 兜底路径对负 z-index 不稳定，
+   这样两种导出引擎都能把底图拍进去。 */
+.rp-inner {
+  position: relative; isolation: isolate;
+  /* 内容层高于任何背景层（画布分区图、导入皮肤的 ::before 等） */
+  z-index: 3;
+  margin: -24px; padding: 24px;
+}
+.rp-zones { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+/* 正文只在这一层抬到分区层之上。不要改成逐个直接子元素加 z-index：
+   那会让 .rp-meta 也变成层叠上下文，日报里 SelectBox 的下拉面板
+   （position: fixed + z-index: 100000）就会被困在里面、被下方卡片盖住。 */
+.rp-inner > .rp-content { position: relative; z-index: 1; }
+.rp-zone { position: absolute; }
+.rp-zone-dim { position: absolute; inset: 0; background: #000; }
+.rp-zone-line { position: absolute; }
+.rp-zone-line.is-left { left: 0; top: 0; bottom: 0; }
+.rp-zone-line.is-right { right: 0; top: 0; bottom: 0; }
+.rp-zone-line.is-top { left: 0; right: 0; top: 0; }
+.rp-zone-line.is-bottom { left: 0; right: 0; bottom: 0; }
 .rp-title { font-size: 18px; font-weight: 800; letter-spacing: 2px; margin-bottom: 14px; outline: none; color: var(--rt-title-fg); }
-.rp-title-row { display: flex; align-items: center; margin-bottom: 14px; position: relative; background: var(--rt-title-bg); }
+/* 标题行 / 游戏页签永远压在内容层最上面：皮肤的装饰层再怎么写也盖不到它们 */
+.rp-title-row { display: flex; align-items: center; margin-bottom: 14px; position: relative; z-index: 2; background: var(--rt-title-bg); }
 .rp-title-row .rp-title { margin-bottom: 0; flex: 1; }
-.rp-game-tabs { display: flex; gap: 0; margin-left: 48px; }
+.rp-game-tabs { display: flex; gap: 0; margin-left: 48px; position: relative; z-index: 2; }
 .rp-game-tabs button { font-size: 12px; padding: 4px 14px; border: 1px solid var(--rt-tab-edge); background: none; cursor: pointer; font-family: inherit; margin-left: -1px; color: var(--rt-tab-fg); }
 .rp-game-tabs button:first-child { margin-left: 0; }
 .rp-game-tabs button.active { background: var(--rt-tab-on-bg); color: var(--rt-tab-on-fg); border-color: var(--rt-tab-on-bg); }

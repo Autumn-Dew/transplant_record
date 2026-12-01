@@ -95,7 +95,7 @@
             <span v-else-if="isConfirmedToday(item)">今日已确认</span>
             <span v-else-if="item.state === 'paused'">暂停中</span>
             <span v-else-if="isHosting(item)" class="pr-cell" :class="dueClass(item)" :title="progressTitle(item) + dueTitleSuffix(item)">
-              <span class="pr-text">{{ hostProgress(item).completed }}/{{ hostProgress(item).planned }}次
+              <span class="pr-text">{{ hostViewOf(item).completed }}/{{ hostViewOf(item).planned }}次
                 <span class="pr-pct" :style="{ color: progressColor(item) }">{{ progressPercent(item) }}%</span>
               </span>
               <span class="pr-bar">
@@ -197,11 +197,11 @@ import { projectsRepo, gamesRepo } from '@/data/repos.js'
 import { completeTaskById, localToday } from '@/utils/taskComplete.js'
 import {
   updateProject, archiveProject, hardDeleteProject, forceDeleteProject, canHardDelete,
-  restoreProject, addHostingPeriod,
+  restoreProject, addHostingPeriod, reconcileMissedDays,
 } from '@/services/projectService.js'
 import { buildProjectDetail } from '@/services/projectDetail.js'
 import { gameOptions as buildGameOptions } from '@/domain/games.js'
-import { isHosting, hostProgress, isClosed, isCompleted, isArchived, daysLeftTo } from '@/domain/project.js'
+import { isHosting, hostView, hostAlert, isClosed, isCompleted, isArchived } from '@/domain/project.js'
 import { percentOf, progressColorByPercent, segmentsByPercent, SEGMENT_TOTAL } from '@/utils/progress.js'
 import { typeColor, feeColor } from '@/utils/fee.js'
 import { usePageEnter } from '@/composables/usePageEnter.js'
@@ -296,7 +296,11 @@ function isRecordDone(item) {
 // 用本地日期（避免 toISOString 的 UTC 跨时区偏移），并跟随设置里的「每日刷新时间」：
 // 跨过刷新点才算新的一天 —— 所以存成 ref，在设置变更 / 窗口重新聚焦时重算。
 const todayStr = ref(localToday())
-function refreshToday() { todayStr.value = localToday() }
+function refreshToday() {
+  todayStr.value = localToday()
+  // 跨天 / 回到窗口时补一次漏做：昨天该做却没做的，结束日往后补一天
+  try { reconcileMissedDays({ today: todayStr.value }) } catch { /* 校正失败不影响浏览 */ }
+}
 onMounted(() => {
   window.addEventListener('tr-daily-reset-changed', refreshToday)
   window.addEventListener('focus', refreshToday)
@@ -395,58 +399,57 @@ const activeRecords = computed(() => records.value.filter(r => r.status !== 0))
 const pendingCount = computed(() => records.value.filter(r => r.status === 1).length)
 const hostingCount = computed(() => records.value.filter(r => r.status === 2).length)
 // ── 托管进度：百分比 / 色阶 / 刻度都走 utils/progress，与日报共用 ──
+// 日期 / 天数 / 剩余都走 domain 的 hostView（全站唯一口径），today 用响应式的「今天」。
+// 列表里同一项会被模板调用好几次，这里按「记录 + 今天」缓存一份，避免重复算日期。
+const hostViewCache = computed(() => {
+  const map = new Map()
+  for (const r of records.value) {
+    if (r && r.id != null) map.set(String(r.id), hostView(r, { today: todayStr.value }))
+  }
+  return map
+})
+function hostViewOf(item) {
+  if (!item) return hostView(null, { today: todayStr.value })
+  return hostViewCache.value.get(String(item.id)) || hostView(item, { today: todayStr.value })
+}
 function progressPercent(item) {
-  const p = hostProgress(item)
+  const p = hostViewOf(item)
   return percentOf(p && p.completed, p && p.planned)
 }
 function progressColor(item) { return progressColorByPercent(progressPercent(item)) }
 function progressSegments(item) { return segmentsByPercent(progressPercent(item)) }
-// 临期提醒：剩余 ≤3 天（含今天到期）时亮出来，提醒续费/收尾
-const DUE_WARN_DAYS = 3
-// 临期：剩余 ≤3 天（含已过期）→ 进度条加红边框，不再写字
-// 分级：3 天普通边框 / 2 天顶部中间加粗 / 1 天顶部两侧加粗
+// 临期 / 做不完：统一走 domain 的 hostAlert
+//   视觉档位与剩余天数一一对应（产品指定）：
+//     两侧加粗 → 过期 / 今天到期 / 剩 3 天 / 做不完
+//     中间加粗 → 剩 2 天
+//     只有细框 → 剩 1 天 / 已完成 ≥90%
+const ALERT_CLASS = { bars: 'is-due due-1', mid: 'is-due due-3', plain: 'is-due due-2' }
+function alertOf(item) { return hostAlert(hostViewOf(item)) }
 function dueClass(item) {
-  const left = daysLeftTo(item)
-  if (left == null) return ''
-  if (left <= 1) return 'is-due due-1'
-  if (left === 2) return 'is-due due-2'
-  if (left <= DUE_WARN_DAYS) return 'is-due due-3'
-  return ''
+  const a = alertOf(item)
+  return a ? (ALERT_CLASS[a.tone] || '') : ''
 }
-function dueSoon(item) {
-  const left = daysLeftTo(item)
-  return left != null && left <= DUE_WARN_DAYS
-}
+function dueSoon(item) { return !!alertOf(item) }
 function dueBadgeText(item) {
-  const left = daysLeftTo(item)
-  if (left == null) return ''
-  if (left < 0) return '已过期'
-  if (left === 0) return '今天到期'
-  if (left <= DUE_WARN_DAYS) return '剩 ' + left + ' 天'
-  return ''
+  const a = alertOf(item)
+  return a ? a.short : ''
 }
-// 悬停才显示的临期说明（版面上不写字）
+// 悬停才显示的说明（版面上不写字）
 function dueTitleSuffix(item) {
-  const left = daysLeftTo(item)
-  if (left == null) return ''
-  if (left < 0) return '｜已过期 ' + Math.abs(left) + ' 天，记得跟客户确认续费'
-  if (left === 0) return '｜今天到期，记得跟客户确认续费'
-  return left <= DUE_WARN_DAYS ? '｜还剩 ' + left + ' 天到期，记得提醒客户续费' : ''
+  const a = alertOf(item)
+  return a ? '｜' + a.full : ''
 }
 
 function dueBadgeTitle(item) {
-  const left = daysLeftTo(item)
-  if (left == null) return ''
-  if (left < 0) return '已过期 ' + Math.abs(left) + ' 天，记得跟客户确认续费'
-  if (left === 0) return '今天到期，记得跟客户确认续费'
-  return '还剩 ' + left + ' 天到期，记得提前提醒客户续费'
+  const a = alertOf(item)
+  return a ? a.full : ''
 }
 
 function progressTitle(item) {
-  const p = hostProgress(item)
+  const p = hostViewOf(item)
   const pct = progressPercent(item)
-  const tip = pct >= 90 ? '，快结束了，注意续费/收尾' : pct >= 75 ? '，即将结束' : ''
-  return `已完成 ${p.completed}/${p.planned} 次（${pct}%）${tip}`
+  const a = alertOf(item)
+  return `已完成 ${p.completed}/${p.planned} 次（${pct}%）` + (a ? '｜' + a.full : '')
 }
 const totalFeeSum = computed(() => activeRecords.value.reduce((s, r) => s + (Number(r.totalFee) || 0), 0))
 
@@ -535,12 +538,32 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   display: none;
   background: #d9534f;
 }
-/* 剩 2 天：中间加粗 */
-.pr-cell.due-2::before { display: block; left: 30%; right: 30%; }
-/* 剩 1 天：两侧加粗，中间露出细线 */
+/* 临期：细边框包裹内容；顶部一条「分段加粗」表达紧急度，并用颜色分档
+   可做 3 天 → 琥珀 + 顶部中间一小段（占比 16%）
+   可做 2 天 → 橙色 + 顶部中间大半段（占比 50%）
+   可做 1 天 / 已过期 → 红色 + 顶部两侧整段（中间留 1px 细线） */
+.pr-cell.is-due {
+  position: relative;
+  border: 1px solid var(--due-color, #d9534f);
+  padding: 3px 6px;
+  width: fit-content;
+}
+.pr-cell.is-due::before {
+  content: '';
+  position: absolute;
+  top: -1px; height: 4px;
+  display: none;
+  background: var(--due-color, #d9534f);
+}
+.pr-cell.due-2 { --due-color: #c99a2e; }   /* 可做 3 天：琥珀 */
+.pr-cell.due-3 { --due-color: #e07a2e; }   /* 可做 2 天：橙 */
+.pr-cell.due-1 { --due-color: #d9534f; }   /* 可做 1 天 / 过期：红 */
+/* 顶部标记长度随档位递增：一小段 → 大半段 → 两侧整段 */
+.pr-cell.due-2::before { display: block; left: 42%; right: 42%; }
+.pr-cell.due-3::before { display: block; left: 25%; right: 25%; }
 .pr-cell.due-1::before {
   display: block; left: 0; right: 0;
-  background: linear-gradient(90deg, #d9534f 0 30%, transparent 30% 70%, #d9534f 70% 100%);
+  background: linear-gradient(90deg, var(--due-color) 0 40%, transparent 40% 60%, var(--due-color) 60% 100%);
 }
 /* ── 托管进度：次数 + 10 格刻度条 ── */
 .pr-cell { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }

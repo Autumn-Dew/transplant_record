@@ -221,19 +221,33 @@ test('已取消的托管同样不是续费候选', () => {
   assert.equal(svc.findRenewalCandidate({ account: p.account, game: p.game }), null)
 })
 
-test('续费默认天数 = 原周期日历跨度（不会多加一天）', () => {
+test('续费默认天数 = 新周期所在自然月的实际天数（30 天的月份就是 30 天）', () => {
   reset()
-  // 10/12 ~ 11/11：含首尾 31 天，但日历跨度是 30 天
+  // 10/12 ~ 11/11：含首尾 31 天
   const p = makeHosting({ hostDays: 31, createdAt: '2026-10-12T02:00:00.000Z' })
   const before = projectsRepo.find(p.id).host
   assert.equal(before.endDate, '2026-11-11')
   assert.equal(daysBetween(before.startDate, before.endDate), 31, '含首尾 31 天')
 
-  svc.addHostingPeriod(p.id, { amount: 100 })   // 不传天数 → 按跨度
+  // paidAt 必须显式传「旧结束日」：不传会按真实今天算，被判定成断档续费（从付款日重算）
+  svc.addHostingPeriod(p.id, { amount: 100, paidAt: '2026-11-11' })   // 不传天数 → 按下一个自然月
   const after = projectsRepo.find(p.id).host
-  assert.equal(after.endDate, '2026-12-11', '11/11 + 30 天 = 12/11（不是 12/12）')
+  // 新周期 11/12 起，下一个自然月到 12/11 → 11 月有 30 天
+  assert.equal(after.endDate, '2026-12-11', '11/12 ~ 12/11 = 30 天')
   assert.equal(diffDays(before.endDate, after.endDate), 30, '实际新增 30 天')
   assert.equal(daysBetween(after.startDate, after.endDate), 61, '新周期含首尾 61 天')
+})
+
+test('续费默认天数按月份自适应：2 月给 28 天', () => {
+  reset()
+  // 1/15 起 31 天 → 2/14 结束（平年 2 月 28 天）
+  const p = makeHosting({ hostDays: 31, createdAt: '2026-01-15T02:00:00.000Z' })
+  assert.equal(projectsRepo.find(p.id).host.endDate, '2026-02-14')
+  svc.addHostingPeriod(p.id, { amount: 100, paidAt: '2026-02-14' })
+  const after = projectsRepo.find(p.id).host
+  // 新周期 2/15 起 → 3/15 回退一天 = 3/14 → 2/15~3/14 正好 28 天
+  assert.equal(after.endDate, '2026-03-14')
+  assert.equal(daysBetween('2026-02-15', after.endDate), 28, '2 月自然月 28 天')
 })
 
 test('明确加 N 天时，结束日就是往后推 N 天', () => {
@@ -241,10 +255,22 @@ test('明确加 N 天时，结束日就是往后推 N 天', () => {
   const p = makeHosting({ hostDays: 30, createdAt: '2026-11-01T02:00:00.000Z' })
   const before = projectsRepo.find(p.id).host
   assert.equal(before.endDate, '2026-11-30')
-  svc.addHostingPeriod(p.id, { days: 30, amount: 100 })
+  svc.addHostingPeriod(p.id, { days: 30, amount: 100, paidAt: '2026-11-30' })
   const after = projectsRepo.find(p.id).host
   assert.equal(after.endDate, '2026-12-30')
   assert.equal(daysBetween(after.startDate, after.endDate), 60)
+})
+
+test('断档续费（付款日晚于旧结束日）从付款日重新起算，空档不并进新周期', () => {
+  reset()
+  const p = makeHosting({ hostDays: 30, createdAt: '2026-11-01T02:00:00.000Z' })
+  assert.equal(projectsRepo.find(p.id).host.endDate, '2026-11-30')
+  // 12/05 才付款，中间 12/01 ~ 12/04 的空档不该被算进新一期
+  svc.addHostingPeriod(p.id, { days: 30, amount: 100, paidAt: '2026-12-05' })
+  const after = projectsRepo.find(p.id).host
+  assert.equal(after.startDate, '2026-12-05', '新一期从付款日起算')
+  assert.equal(after.endDate, '2027-01-03', '12/05 起 30 天 = 到 1/03')
+  assert.equal(daysBetween(after.startDate, after.endDate), 30, '新一期含首尾 30 天（与非断档一致，不再多一天）')
 })
 
 test('详情窗口改完起止日期后，计划次数也会跟着重算', () => {
@@ -463,11 +489,12 @@ test('服务层：详情组装只读，写操作全部落在 projectService', ()
   assert.equal(page.includes('hostingChains'), false, '列表不再有连续托管聚合')
 })
 
-test('收入统计落在「代肝记录」页，且与统计条同一行（在右侧）', () => {
+test('收入统计落在「代肝记录」页，并收进独立的侧边弹窗', () => {
   const diary = read('src/views/WorkDiary.vue')
   assert.match(diary, /revenueStats/, '收入统计使用按每笔收费归月的统计')
   assert.match(diary, /class="summary-strip wd-summary"/, '统计条沿用代肝代办的 summary 样式')
-  assert.match(diary, /income-inline/, '收入统计在统计条内（右侧），不再单独占一行')
+  assert.match(diary, /incomeOpen = true/, '统计条右端有「收入统计」入口')
+  assert.match(diary, /class="edit-popup wd-income-popup"/, '明细收进右侧抽屉（与详情弹窗同一套版式）')
   assert.match(diary, /\.wd-summary \{[^}]*flex-wrap:\s*nowrap/, '统计条不换行')
   const account = read('src/views/AccountPage.vue')
   assert.equal(/monthIncomeSum/.test(account), false, '代肝代办页不再做收入统计')

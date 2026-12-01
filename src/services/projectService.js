@@ -15,7 +15,7 @@ import { buildCompletion, RESULT, newId } from '../domain/completion.js'
 import { buildChainSummary, incomeByMonth, resolveChainId, assignChainIds } from '../domain/hosting-chain.js'
 import { gameKeyOf, gameNameOf } from '../domain/games.js'
 import { getDisplayName } from '../domain/mask.js'
-import { todayLocal, fmtDate, addMonth, addDays, diffDays, isYmd, daysBetween, endDateFromDays } from '../utils/date.js'
+import { todayLocal, fmtDate, addMonth, addDays, diffDays, isYmd, daysBetween, endDateFromDays, naturalMonthDays, nextCycleStart } from '../utils/date.js'
 
 const weekdayOf = (d = todayLocal()) => {
   const dt = new Date(`${d}T00:00:00`)
@@ -222,7 +222,7 @@ export function todayWorkItems(today = todayLocal(), { includeBlocked = false, h
     return [{
       ...p,
       hosting,
-      progress: hosting ? hostProgress(p, today) : null,
+      progress: hosting ? hostProgress(p, { today }) : null,
       runnable,
       confirmedToday: hosting && p.lastConfirmDate === today,
       blockedReason,
@@ -328,10 +328,17 @@ export function confirmExecution(projectId, opts = {}) {
   const patch = { lastConfirmDate: today }
   if (hosting) {
     const host = { ...(p.host || {}) }
-    if (result === RESULT.DONE) host.completedTimes = Number(host.completedTimes || 0) + 1
-    else if (result === RESULT.SKIPPED) host.skippedTimes = Number(host.skippedTimes || 0) + 1
-    else if (result === RESULT.ABNORMAL) host.abnormalTimes = Number(host.abnormalTimes || 0) + 1
-    else if (result === RESULT.CANCELLED) host.cancelledTimes = Number(host.cancelledTimes || 0) + 1
+    if (result === RESULT.DONE) {
+      host.completedTimes = Number(host.completedTimes || 0) + 1
+    } else {
+      // 跳过 / 异常 / 取消 = 这一天没有产出次数（客户不需要，或这次没做成）。
+      // 次数没消耗，就得把这一天补到期末：结束日顺延一天、周期天数同步，
+      // plannedTimes 保持不变 —— 补出来的那天正是用来做这一趟的。
+      if (result === RESULT.SKIPPED) host.skippedTimes = Number(host.skippedTimes || 0) + 1
+      else if (result === RESULT.ABNORMAL) host.abnormalTimes = Number(host.abnormalTimes || 0) + 1
+      else if (result === RESULT.CANCELLED) host.cancelledTimes = Number(host.cancelledTimes || 0) + 1
+      extendHostEndByOneDay(host)
+    }
     patch.host = host
     patch.remainingDays = Math.max(0, Number(host.plannedTimes || 0) - Number(host.completedTimes || 0))
     const done = Number(host.completedTimes || 0) >= Number(host.plannedTimes || 0)
@@ -362,7 +369,178 @@ export function confirmExecution(projectId, opts = {}) {
   return { ok: true, record, completed: patch.state === STATE.COMPLETED, durable: committed.durable }
 }
 
-// 解锁以 projectId 为前序的续费项目
+/**
+ * 删除执行记录后回退项目进度 —— 「执行进度 / 剩余次数」以项目记录的完成次数为准。
+ *
+ * 以前工作日记里删记录只动 completionsRepo，项目的 host.completedTimes 不动：
+ * 删掉两条「已完成」之后，进度条还是原样，明细与进度永远对不上。
+ * 这里按被删掉的「托管 + 已完成」记录逐条扣回，并把「次数用尽才变成已完成」的项目
+ * 退回托管中；今天那条被删掉时清掉 lastConfirmDate，允许当天重新确认。
+ *
+ * 已归档项目跳过：归档是收尾快照（completedTimes 已填满、archivedConsumed 记着差额），
+ * 删历史记录不该让归档项目复活。
+ *
+ * records: 被删除的执行记录（completion 对象数组）
+ */
+export function releaseCompletionProgress(records) {
+  const list = Array.isArray(records) ? records : []
+  const byProject = new Map(projectsRepo.state.value.map(p => [String(p.id), p]))
+  const dec = new Map()
+  const today = todayLocal()
+  let touchedToday = false
+  for (const r of list) {
+    if (!r) continue
+    if (String(r.result || RESULT.DONE) !== RESULT.DONE) continue
+    const id = String(r.projectId || r.taskId || '')
+    if (!id) continue
+    // wasHosting 缺失是历史形态：按项目类型推断，别让老记录删了却不回退
+    const project = byProject.get(id)
+    const hostingRecord = r.wasHosting === true
+      || (r.wasHosting !== false && !!project && isHosting(project))
+    if (!hostingRecord) continue
+    dec.set(id, (dec.get(id) || 0) + 1)
+    if (String(r.completedDate || r.date || '') === today) touchedToday = true
+  }
+  if (!dec.size) return []
+
+  const all = projectsRepo.state.value
+  const next = all.map(p => {
+    const n = dec.get(String(p.id))
+    if (!n || !isHosting(p) || isArchived(p)) return p
+    const host = { ...(p.host || {}) }
+    const before = Number(host.completedTimes) || 0
+    const after = Math.max(0, before - n)
+    if (after === before) return p
+    host.completedTimes = after
+    const planned = Number(host.plannedTimes) || 0
+    const patch = { host, remainingDays: Math.max(0, planned - after) }
+    if (p.state === STATE.COMPLETED && after < planned) {
+      patch.state = STATE.ACTIVE
+      patch.status = 2
+      patch.completedAt = ''
+    }
+    if (touchedToday && String(p.lastConfirmDate || '') === today) patch.lastConfirmDate = ''
+    return { ...p, ...patch }
+  })
+  if (!next.some((p, i) => p !== all[i])) return []
+  projectsRepo.replaceAll(next)
+  return [...dec.keys()]
+}
+
+// ── 漏做补偿：把「真的忘了做」的日子从结束日补回来 ──
+//
+// 统一口径：**只要某天没有产出完成次数，就要在期末补一天**。
+//   · 跳过 / 异常 / 取消：确认当时就已经把结束日顺延了一天（见 extendHostEndByOneDay），
+//     所以那几天有记录、这里不再重复补
+//   · 漏做（该做、也没跳过、连记录都没有）：事后由这里补，触发时机是启动 / 跨天 / 回到页面
+//
+// 幂等靠 host.missedCheckedTo 游标推进：
+//   · 第一次核对某个项目只写入游标（今天），**不追历史** —— 老数据记录不全，追了会把结束日拉爆
+//   · 之后每次核对扫描 [游标, min(昨天, 结束日)]，漏几天就把结束日加几天，再把游标推到今天
+//   · 只处理托管中（ACTIVE）、未归档/取消的项目；过期一天以内仍补，再久交给续费 / 编辑
+//
+// 补出来的天数**不会**提高 plannedTimes：它是把漏掉的做回来，不是让客户多做。
+export function reconcileMissedDays({ today = todayLocal() } = {}) {
+  const all = projectsRepo.state.value
+  if (!all.length) return 0
+  // 按项目索引「处理过」的日期：完成 / 跳过 / 异常 / 取消都算处理过，只有空白才算漏
+  const handled = new Map()
+  for (const r of completionsRepo.state.value) {
+    const id = String(r.projectId || r.taskId || '')
+    if (!id) continue
+    const day = String(r.completedDate || r.date || '')
+    if (!isYmd(day)) continue
+    if (!handled.has(id)) handled.set(id, new Set())
+    handled.get(id).add(day)
+  }
+  const yesterday = addDays(today, -1)
+  let changed = 0
+  const next = all.map(p => {
+    if (!isHosting(p) || isArchived(p) || isCancelled(p)) return p
+    if (p.state !== STATE.ACTIVE) return p
+    const host = p.host || {}
+    if (!isYmd(host.startDate) || !isYmd(host.endDate)) return p
+    // 过期一天以内仍补（结束日当天的遗漏）；再久就不追了 —— 否则几个月没开机会把结束日一次拉爆，
+    // 那种情况交给续费 / 编辑处理。
+    if (diffDays(today, host.endDate) < -1) return p
+    const plan = host.plan || {}
+    if (plan.mode === PLAN_MODE.CUSTOM) return p          // 自定义计划没有可靠的「该做哪天」
+
+    // 首次核对：只落游标，不追历史
+    if (!isYmd(host.missedCheckedTo)) {
+      changed++
+      return { ...p, host: { ...host, missedCheckedTo: today } }
+    }
+
+    const from = host.missedCheckedTo
+    // 只核到「昨天」为止（今天还没过完），且不超过结束日：取两者里较早的那个
+    const last = diffDays(host.endDate, yesterday) > 0 ? host.endDate : yesterday
+    if (diffDays(from, last) < 0) {
+      // 没有可检查的过去日期：游标跟到今天，免得停很久以前反复扫
+      if (from === today) return p
+      changed++
+      return { ...p, host: { ...host, missedCheckedTo: today } }
+    }
+
+    const done = handled.get(String(p.id)) || new Set()
+    const skipDates = new Set(Array.isArray(host.skippedDates) ? host.skippedDates : [])
+    let missed = 0
+    let cur = from
+    let guard = 0
+    while (diffDays(cur, last) >= 0 && guard++ < 400) {
+      if (!done.has(cur) && !skipDates.has(cur) && isPlannedDay(plan, cur)) missed++
+      cur = addDays(cur, 1)
+    }
+    if (missed <= 0) {
+      if (from === today) return p
+      changed++
+      return { ...p, host: { ...host, missedCheckedTo: today } }
+    }
+    const endDate = addDays(host.endDate, missed)
+    changed++
+    return {
+      ...p,
+      host: {
+        ...host,
+        endDate,
+        // 结束日变了，周期天数必须同步（normalize 会按 cycleDays 校正结束日）
+        cycleDays: Math.max(1, daysBetween(host.startDate, endDate)),
+        missedCheckedTo: today,
+      },
+      remainingDays: Math.max(0, (Number(host.plannedTimes) || 0) - (Number(host.completedTimes) || 0)),
+    }
+  })
+  if (!changed) return 0
+  projectsRepo.replaceAll(next)
+  return changed
+}
+
+/**
+ * 结束日顺延一天（跳过 / 异常 / 取消当天用）。
+ *
+ * 这三种结果都不产出完成次数：客户那天不需要，或这次没做成。次数没消耗，
+ * 就把这一天补到期末 —— 只动 endDate 与 cycleDays，**不动 plannedTimes**，
+ * 补出来的那天正是用来把这一趟做回来的。
+ */
+function extendHostEndByOneDay(host) {
+  if (!host || !isYmd(host.startDate) || !isYmd(host.endDate)) return false
+  const endDate = addDays(host.endDate, 1)
+  host.endDate = endDate
+  host.cycleDays = Math.max(1, daysBetween(host.startDate, endDate))
+  return true
+}
+
+/** 那天按计划该不该做（每日 = 每天都该；每周 = 看 weekdays） */function isPlannedDay(plan, day) {
+  if (!isYmd(day)) return false
+  if (plan && plan.mode === PLAN_MODE.WEEKLY) {
+    const days = Array.isArray(plan.weekdays) ? plan.weekdays.map(Number) : []
+    if (!days.length) return true
+    return days.includes(weekdayOf(day))
+  }
+  return true
+}
+
+// 解锁以 projectId 为前序的续费项目。
 // 解锁条件只有一个：上一期已结束。新周期是否「今天该执行」由日期判定负责，
 // 因此解锁后状态即为「托管中」，避免把未来的周期误标为不可确认。
 export function unlockSuccessors(prevId) {
@@ -415,16 +593,17 @@ export function addHostingPeriod(projectId, { days, amount, paidAt, note } = {})
   // 否则中间空档那几天会被并进新周期，客户实际拿到的天数就少了。
   const payDate = isYmd(paidAt) ? paidAt : todayLocal()
   const brokeGap = diffDays(base, payDate) > 0
-  // 默认「加多少天」必须用原周期的**日历跨度**（结束日 − 开始日），而不是 cycleDays。
-  // cycleDays 是「含首尾」的天数（10/12→11/11 = 31），直接拿它去 addDays 会多加 1 天
-  // （11/11 + 31 = 12/12，比一个自然月多一天）。
-  const spanDays = Math.max(1, diffDays(start, base))
-  const n = Math.max(1, Math.round(Number(days) || spanDays || 30))
-  // 断档时：startDate 也跟着前移到付款日，新一期从「第 1 天」重新计数
-  const from = brokeGap ? payDate : base
+  // 新周期从哪天开始：非断档 = 旧结束日的次日（无缝衔接）；断档 = 付款日
+  const cycleStart = nextCycleStart(base, payDate)
+  // 默认「加多少天」= 新周期所在**自然月的实际天数**（28 / 30 / 31 自适应）。
+  // 以前用「原周期的日历跨度」，30 天的月份续费只给 29 天，少一天。
+  const naturalDays = Math.max(1, naturalMonthDays(cycleStart))
+  const n = Math.max(1, Math.round(Number(days) || naturalDays || 30))
+  // 断档时 startDate 跟着前移到付款日，新一期从「第 1 天」重新计数
   const newStart = brokeGap ? payDate : start
   host.startDate = newStart
-  host.endDate = addDays(from, n)
+  // 统一按「新周期第一天起 n 天」算结束日 —— 断档与非断档不再差一天
+  host.endDate = endDateFromDays(cycleStart, n)
   host.cycleDays = Math.max(1, daysBetween(newStart, host.endDate))
   host.plannedTimes = Math.max(Number(host.completedTimes) || 0, plannedTimesFor(host.plan, host.cycleDays), 1)
 

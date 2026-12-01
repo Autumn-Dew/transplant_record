@@ -157,3 +157,25 @@ export function endDateFromDays(start, days) {
   const n = Math.max(1, Math.round(Number(days) || 0))
   return addDays(start, n - 1)
 }
+
+/**
+ * 从 cycleStart 起、到「下一个自然月的最后一天」共几天（含首尾）。
+ *
+ * 续费默认天数用它：不管上个月是 28 / 30 还是 31 天，都按**新周期所在自然月的
+ * 实际天数**给，避免「5/25 起 30 天 → 续费只给 29 天」这种少一天的情况。
+ *   例：cycleStart = 6/24 → 7/24 回退一天 = 7/23 → 6/24~7/23 = 30 天
+ *       cycleStart = 2/01 → 3/01 回退一天 = 2/28 → 2/01~2/28 = 28 天（平年）
+ */
+export function naturalMonthDays(cycleStart) {
+  if (!isYmd(cycleStart)) return 0
+  const end = addDays(addMonth(cycleStart), -1)
+  if (!isYmd(end)) return 0
+  return Math.max(0, daysBetween(cycleStart, end))
+}
+
+/** 新周期的第一天：非断档 = 旧结束日的次日；断档 = 付款日 */
+export function nextCycleStart(prevEndDate, payDate) {
+  if (!isYmd(prevEndDate)) return isYmd(payDate) ? payDate : ''
+  if (isYmd(payDate) && diffDays(prevEndDate, payDate) > 0) return payDate
+  return addDays(prevEndDate, 1)
+}

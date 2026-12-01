@@ -232,6 +232,35 @@ async function main() {
   })()`))
   await shot('04a-detail')
 
+  // 账号 / 密码：只读态点击即可复制（真实值进剪贴板，界面仍显示掩码）
+  // 注意：冒烟用合成 click，Electron 可能因为没有「用户手势」拒绝写剪贴板 ——
+  // 所以这里只断言「点击有反馈」（已复制 / 复制失败都算绑定生效），不把剪贴板权限当门禁。
+  const copyView = await js(`(async () => {
+    const fields = [...document.querySelectorAll('.modal-mask .edit-popup .detail-field')]
+    const pick = label => fields.find(x => { const dl = x.querySelector('.dl'); return dl && dl.textContent.trim() === label })
+    const acctField = pick('账号')
+    const pwdField = pick('密码')
+    const acct = acctField && acctField.querySelector('.cf')
+    const pwd = pwdField && pwdField.querySelector('.cf')
+    if (!acct || !pwd) return { acct: !!acct, pwd: !!pwd }
+    const shown = acct.textContent.trim()
+    acct.click()
+    for (let i = 0; i < 12; i++) {
+      if (acct.classList.contains('cf-copied') || acct.classList.contains('cf-failed')) break
+      await new Promise(r => setTimeout(r, 60))
+    }
+    return {
+      acct: true, pwd: true, shown,
+      ok: acct.classList.contains('cf-copied'),
+      failed: acct.classList.contains('cf-failed'),
+    }
+  })()`)
+  check(
+    '账号 / 密码字段可点击复制（界面仍显示掩码）',
+    !!(copyView.acct && copyView.pwd && (copyView.ok || copyView.failed) && copyView.shown.includes('*')),
+    copyView,
+  )
+
   // 编辑态：托管周期可直接修改（开始日 / 结束日 / 天数）
   check('编辑按钮可用', await clickBtn('编辑'))
   await sleep(400)
@@ -438,6 +467,49 @@ async function main() {
     await shot(name)
   }
 
+  // 代肝记录 · 收入统计收在侧边抽屉里（概览 3 张卡 + 逐月表）
+  await clickByTitle('代肝记录')
+  await sleep(400)
+  const incomeBtn = await js(`(() => {
+    const b = document.querySelector('.wd-summary .wd-income-open')
+    if (b) b.click()
+    return !!b
+  })()`)
+  await sleep(350)
+  const incomeView = await js(`(() => {
+    const pop = document.querySelector('.wd-income-popup')
+    if (!pop) return { popup: false }
+    return {
+      popup: true,
+      cards: pop.querySelectorAll('.wd-income-card').length,
+      monthRows: pop.querySelectorAll('.wd-income-table .wd-income-row').length,
+      games: pop.querySelectorAll('.wd-income-game').length,
+    }
+  })()`)
+  check('代肝记录的收入统计在侧边弹窗里（概览 + 逐月）', !!(incomeBtn && incomeView.popup && incomeView.cards === 3), incomeView)
+  await shot('06b-diary-income')
+  await js(`(() => { const b = document.querySelector('.wd-income-popup .cancel-btn'); if (b) b.click(); return !!b })()`)
+  await sleep(200)
+
+  // 数据体检：设置页入口能打开面板（空态 / 有差异都能打开，只看面板是否出现）
+  await clickByTitle('设置')
+  await sleep(400)
+  const openedHealth = await js(`(() => {
+    const b = [...document.querySelectorAll('.settings-page .tl-entry-btn')].find(x => x.textContent.includes('检查托管进度'))
+    if (b) b.click()
+    return !!b
+  })()`)
+  await sleep(400)
+  const healthView = await js(`(() => {
+    const pop = document.querySelector('.health-popup')
+    if (!pop) return { popup: false }
+    return { popup: true, rows: document.querySelectorAll('.health-item').length, empty: !!pop.querySelector('.health-empty') }
+  })()`)
+  check('数据体检面板能打开', !!(openedHealth && healthView.popup), healthView)
+  await shot('11b-settings-health')
+  await js(`(() => { const b = document.querySelector('.health-popup .cancel-btn'); if (b) b.click(); return !!b })()`)
+  await sleep(200)
+
   // 数据管理 → 游戏与服务（原独立「游戏管理」页面已并入，且不使用图标）
   await clickByTitle('数据管理')
   await clickText('.tl-entry-btn', '游戏与服务')
@@ -455,6 +527,32 @@ async function main() {
 
   // 每日返图：预设 + 画布外工作区（本轮新能力）
   await clickByTitle('代肝日报')
+
+  // 日报画布的游戏页签：导出时不能被隐藏（要显示完整的游戏按钮）
+  check('日报的游戏页签不参与导出隐藏', await js(`(() => {
+    const btns = [...document.querySelectorAll('.rp-wrap .rp-game-tabs button')]
+    return btns.length > 0 && btns.every(b => !b.classList.contains('rp-no-export'))
+  })()`))
+
+  // ── 日报的托管项目下拉：面板必须盖在卡片之上（画布分区层与内容层叠顺序的回归点）──
+  await js(`(() => { const t = document.querySelector('.rp-meta .sb-trigger'); if (t) t.click(); return !!t })()`)
+  await sleep(350)
+  const dropView = await js(`(() => {
+    const panel = document.querySelector('.sb-panel')
+    if (!panel) return { open: false }
+    const r = panel.getBoundingClientRect()
+    const x = r.left + Math.max(8, r.width / 2)
+    const y = r.top + Math.min(18, Math.max(4, r.height / 2))
+    const hit = document.elementFromPoint(x, y)
+    return {
+      open: true,
+      inside: r.top >= -1 && r.bottom <= window.innerHeight + 1 && r.width > 40,
+      onTop: !!hit && (panel === hit || panel.contains(hit)),
+    }
+  })()`)
+  check('日报的托管项目下拉能正常弹出（不被卡片盖住）', !!(dropView.open && dropView.inside && dropView.onTop), dropView)
+  await js(`(() => { document.body.click(); return true })()`)
+  await sleep(200)
 
   // ── 汇报外观：主题（内容皮肤）与背景（画布底层）彻底解耦 ──
   await js(`(() => { const b = document.querySelector('.rp-look-btn .rc-global-btn'); if (b) b.click(); return !!b })()`)
@@ -482,6 +580,7 @@ async function main() {
   const crossBg = REPORT_BACKGROUNDS.find(b => b.id !== DEFAULT_BG.id && b.id !== sampleBg.id)
   check(`汇报主题 ${THEME_COUNT} 套，且主题 / 背景分区呈现`, picker.themes === THEME_COUNT && picker.secs.some(x => x.startsWith('内容主题')) && picker.secs.some(x => x.startsWith('画布背景')))
   check(`背景选项 ${BG_COUNT} 套`, picker.bgs === BG_COUNT)
+  check('外观面板可一键下载皮肤示例', await js(`!![...document.querySelectorAll('.modal-mask .rp-look-foot .rp-classic-btn')].find(b => b.textContent.includes('下载示例'))`))
 
   const lookBefore = await js(`(() => {
     const w = document.querySelector('.rp-wrap')
@@ -501,10 +600,18 @@ async function main() {
     if (lookTheme && lookTheme.headBg !== lookBefore.headBg) break
   }
   console.log('    切主题：', JSON.stringify({ cls: lookTheme.cls, bg: lookTheme.bg, headBg: lookTheme.headBg, key: lookTheme.key }))
+  // 主题 / 背景按游戏分开存（值形如 {"endfield":"p3r-lunar"}），断言取全部值再比
+  const storedValues = raw => {
+    try {
+      const v = JSON.parse(raw)
+      if (v && typeof v === 'object' && !Array.isArray(v)) return Object.values(v)
+      return [v]
+    } catch { return [] }
+  }
   check(`切主题只换内容皮肤：画布类名换成所选主题（${sampleTheme.id}）`, lookTheme.cls.includes(`rp-theme-${sampleTheme.id}`))
   check('切主题只换内容皮肤：画布背景不变', lookTheme.bg === lookBefore.bg, { before: lookBefore.bg, after: lookTheme.bg })
   check('切主题只换内容皮肤：卡片标题底色跟着主题变', lookTheme.headBg !== lookBefore.headBg, { before: lookBefore.headBg, after: lookTheme.headBg })
-  check('主题写入独立存储键 tr-report-theme', JSON.parse(lookTheme.key) === sampleTheme.id)
+  check('主题写入独立存储键 tr-report-theme', storedValues(lookTheme.key).includes(sampleTheme.id))
   check('选完主题弹窗保持打开（可继续选背景）', lookTheme.popupOpen)
 
   await js(`(() => { const c = [...document.querySelectorAll('.modal-mask .rp-bg-card')].find(x => x.querySelector('.rp-opt-name').textContent.trim() === ${JSON.stringify(sampleBg.label)}); if (c) c.click(); return !!c })()`)
@@ -514,7 +621,7 @@ async function main() {
     return { cls: w.className, bg: w.style.background, key: localStorage.getItem('tr-report-bg') }
   })()`)
   check('切背景只换画布底层：背景变、主题不变', lookBg.bg !== lookBefore.bg && lookBg.cls.includes(`rp-theme-${sampleTheme.id}`))
-  check('背景写入独立存储键 tr-report-bg', JSON.parse(lookBg.key) === sampleBg.id)
+  check('背景写入独立存储键 tr-report-bg', storedValues(lookBg.key).includes(sampleBg.id))
   await shot('19b-report-look-popup')
 
   // 任意组合都成立：孤星主题 + P3R 背景
@@ -526,7 +633,7 @@ async function main() {
   })()`))
 
   // 回到经典外观，避免影响后续排版预设与截图（经典简报 + 纯白底是外观区右下那颗独立按钮）
-  await js(`(() => { const b = document.querySelector('.modal-mask .rp-classic-btn'); if (b) b.click(); return !!b })()`)
+  await js(`(() => { const b = [...document.querySelectorAll('.modal-mask .rp-classic-btn')].find(x => x.textContent.trim() === '经典外观'); if (b) b.click(); return !!b })()`)
   await sleep(350)
   await js(`(() => { const m = document.querySelector('.modal-mask'); if (m) m.click(); return !!m })()`)
   await sleep(400)
@@ -535,6 +642,49 @@ async function main() {
     const w = document.querySelector('.rp-wrap')
     return w.className.includes('rp-theme-classic') && !w.style.background.includes('gradient')
   })()`))
+
+  // ── 画布背景图：注入一套分区数据，验证渲染 / 互斥 / 分割线 ──
+  // 图片素材没法在冒烟里选文件，这里直接写一份最小 dataURL 进图库。
+  await js(`(() => {
+    const img = { id: 'img1', name: 'smoke', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', w: 1, h: 1 }
+    const zones = { endfield: { on: true, zones: [
+      { id: 'z1', x: 0, y: 0, w: 50, h: 100, imageId: 'img1', crop: { x: 0, y: 0, w: 100, h: 50 }, dim: 20, divider: { side: 'right', width: 4, color: '#ff0000' } },
+      { id: 'z2', x: 50, y: 0, w: 50, h: 100, imageId: 'img1', crop: { x: 0, y: 0, w: 100, h: 100 }, dim: 0, divider: { side: 'none', width: 3, color: '' } },
+    ] } }
+    localStorage.setItem('tr-report-zone-images', JSON.stringify([img]))
+    localStorage.setItem('tr-report-zones', JSON.stringify(zones))
+    return true
+  })()`)
+  // 分区数据按游戏读：切到另一个游戏再切回来，才会重新读取 localStorage
+  const reloadZones = async () => {
+    await js(`(() => { const t = [...document.querySelectorAll('.rp-game-tabs button')].find(x => !x.classList.contains('active')); if (t) t.click(); return !!t })()`)
+    await sleep(500)
+    await js(`(() => { const t = [...document.querySelectorAll('.rp-game-tabs button')].find(x => x.textContent.includes('终末地')); if (t) t.click(); return !!t })()`)
+    await sleep(700)
+  }
+  await reloadZones()
+  const zoneView = await js(`(() => {
+    const wrap = document.querySelector('.rp-wrap')
+    const nodes = [...document.querySelectorAll('.rp-wrap .rp-zone')]
+    const first = nodes[0]
+    return {
+      count: nodes.length,
+      bg: first ? first.style.backgroundImage.slice(0, 32) : '',
+      size: first ? first.style.backgroundSize : '',
+      line: document.querySelectorAll('.rp-wrap .rp-zone-line').length,
+      canvasBg: wrap ? wrap.style.background : '',
+    }
+  })()`)
+  console.log('    背景图：', JSON.stringify(zoneView))
+  check('画布背景图：两个区域都渲染出来', zoneView.count === 2)
+  check('画布背景图：底图用的是导入的图片', zoneView.bg.startsWith('url("data:image'))
+  check('画布背景图：取景换算落成 background-size', zoneView.size.split(' ').length === 2 && zoneView.size !== '100% 100%')
+  check('画布背景图：分割线按配置渲染（右缘一条）', zoneView.line === 1)
+  check('画布背景图与画布背景互斥（开启时不套用背景）', zoneView.canvasBg === '')
+  await shot('19c-report-zones')
+  // 清理注入的数据，避免影响后面的排版预设截图
+  await js(`(() => { localStorage.removeItem('tr-report-zones'); localStorage.removeItem('tr-report-zone-images'); return true })()`)
+  await reloadZones()
 
   await js(`(() => { const b = [...document.querySelectorAll('.rc-global-btn')].find(x => x.textContent.includes('排版')); if (b) b.click(); return !!b })()`)
   await sleep(400)

@@ -1,0 +1,22 @@
+{
+  "type": "transplant-report-skin",
+  "version": 1,
+  "name": "白银之城 · 档案",
+  "__说明": "《白银之城 / Silver Palace》同人配色：银白档案纸 + 紫墨 + 金线。导入入口：每日汇报 → 外观 → 导入皮肤。",
+  "__约定": [
+    "标题栏默认不带背景色（--rt-title-bg: transparent），想要底色自己改。",
+    "标题行下方没有粗线；卡片头只有 1px 金线收边。",
+    "背景的 ::before / ::after 会被压到 z-index: 0，盖不到标题栏与游戏页签。",
+    "只改颜色 / 字型 / 细线，不改尺寸与布局。"
+  ],
+  "theme": {
+    "label": "白银之城 · 档案",
+    "tone": "light",
+    "css": "/* 白银之城 · 档案 —— 浅色主题：银白纸 + 紫墨 + 金线，只改颜色 / 字型 / 细线，不动布局 */\n:scope {\n  --rt-canvas: #eef0f6;\n  --rt-ink: #2a2a38;\n  --rt-ink-dim: rgba(42, 42, 56, 0.55);\n  /* 标题栏默认不带背景色；想加底色再自己写 */\n  --rt-title-bg: transparent;\n  --rt-title-fg: #2a2a38;\n  --rt-tab-edge: rgba(94, 88, 124, 0.45);\n  --rt-tab-fg: #3b3654;\n  --rt-tab-on-bg: #5b5478;\n  --rt-tab-on-fg: #f8f6fc;\n  --rt-card-bg: rgba(255, 255, 255, 0.74);\n  --rt-card-edge: rgba(120, 112, 150, 0.30);\n  --rt-head-bg: #5b5478;\n  --rt-head-fg: #f8f6fc;\n  --rt-head-rule: #c9a24a;\n  --rt-meta-bg: rgba(245, 243, 250, 0.86);\n  --rt-meta-fg: #2a2a38;\n  --rt-meta-edge: rgba(120, 112, 150, 0.30);\n  --rt-meta-bar: #c9a24a;\n  --rt-inp-bg: rgba(255, 255, 255, 0.92);\n  --rt-inp-fg: #2a2a38;\n  --rt-inp-edge: rgba(120, 112, 150, 0.34);\n  --rt-radio: #8b85a9;\n  --rt-radio-checked: #5b5478;\n  --rt-accent: #5b5478;\n  --rt-row-rule: rgba(120, 112, 150, 0.16);\n  --rt-row-alt: rgba(91, 84, 120, 0.035);\n  --rt-img-edge: rgba(120, 112, 150, 0.36);\n  --rt-btn-edge: rgba(94, 88, 124, 0.42);\n  --rt-btn-on-bg: #5b5478;\n  --rt-btn-on-fg: #f8f6fc;\n}\n\n/* 标题：衬线 + 字距，像档案卡的主标题 */\n.rp-title-row .rp-title {\n  font-family: \"Times New Roman\", \"Songti SC\", \"SimSun\", serif;\n  font-weight: 700;\n  letter-spacing: 0.06em;\n}\n/* 卡片标题：衬线 + 1px 金线收边（细线，不是粗条） */\n.rp-card-head {\n  font-family: \"Times New Roman\", \"Songti SC\", \"SimSun\", serif;\n  letter-spacing: 0.14em;\n  box-shadow: inset 0 -1px 0 rgba(201, 162, 74, 0.6);\n}\n/* 汇报人 / 信息栏：小号等宽，像档案编号 */\n.rp-author-label { letter-spacing: 0.18em; }\n.rp-meta { font-family: var(--font-mono); letter-spacing: 0.04em; }"
+  },
+  "background": {
+    "label": "白银之城 · 档案纸",
+    "tone": "light",
+    "css": "/* 白银之城 · 档案 —— 画布底层：银白档案纸 + 顶部紫纸带 + 金箔柔光 + 内框 */\n:scope {\n  background-color: #eef0f6;\n  background-image:\n    linear-gradient(180deg, rgba(91, 84, 120, 0.12) 0 44px, transparent 44px),\n    repeating-linear-gradient(90deg, rgba(91, 84, 120, 0.05) 0 1px, transparent 1px 34px),\n    radial-gradient(90% 70% at 100% 0%, rgba(201, 162, 74, 0.18) 0, transparent 60%),\n    radial-gradient(80% 60% at 0% 100%, rgba(120, 112, 150, 0.12) 0, transparent 65%),\n    linear-gradient(160deg, #f2f3f8 0%, #e9e6f1 58%, #ece9f3 100%);\n  background-repeat: no-repeat;\n}\n/* 档案内框：细紫线 + 一圈金色回线（绝对定位，不占布局；伪元素会被压到 z-index 0） */\n:scope::before {\n  content: '';\n  position: absolute;\n  inset: 14px;\n  border: 1px solid rgba(120, 112, 150, 0.38);\n  box-shadow:\n    inset 0 0 0 3px rgba(255, 255, 255, 0.65),\n    inset 0 0 0 4px rgba(201, 162, 74, 0.38);\n  pointer-events: none;\n}\n/* 右下角档案编号：浅色小字，不抢正文 */\n:scope::after {\n  content: 'SILVER PALACE / ARCHIVE No.01';\n  position: absolute;\n  right: 26px; bottom: 18px;\n  font-family: var(--font-mono);\n  font-size: 8px;\n  letter-spacing: 0.24em;\n  color: rgba(91, 84, 120, 0.42);\n  pointer-events: none;\n}"
+  }
+}

@@ -42,7 +42,8 @@ test('店铺信息可在「数据管理」隐藏，价格表随之不显示', ()
 
 test('收入统计只用订单口径，绝不用执行记录累加（会重复计算）', () => {
   const diary = read('src/views/WorkDiary.vue')
-  assert.match(diary, /allIncome = computed\(\(\) => revenueStats\(\)/, '累计入账走订单统计')
+  assert.match(diary, /revenueStats\(\)/, '累计入账走订单统计')
+  assert.match(diary, /allIncome = computed\(\(\) => revenueSnapshot\.value\.all\.total\)/, '累计入账取自订单快照')
   assert.equal(
     /reduce\(\(s, r\) => s \+ \(Number\(r\.fee\)/.test(diary),
     false,

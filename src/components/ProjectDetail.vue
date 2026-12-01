@@ -46,14 +46,28 @@
             <input v-model="draft.account" class="pd-inp" :type="showAccount ? 'text' : 'password'" />
             <button class="pd-mini" type="button" @click="showAccount = !showAccount">{{ showAccount ? '隐藏' : '显示' }}</button>
           </template>
-          <span class="dv" v-else>{{ maskAccount(detail.project.account) || '—' }}</span>
+          <CopyField
+            v-else
+            :value="detail.project.account"
+            :text="maskAccount(detail.project.account)"
+            label="账号"
+            mono
+            masked
+          />
         </div>
         <div class="detail-field"><span class="dl">密码</span>
           <template v-if="editing">
             <input v-model="draft.password" class="pd-inp" :type="showPassword ? 'text' : 'password'" />
             <button class="pd-mini" type="button" @click="showPassword = !showPassword">{{ showPassword ? '隐藏' : '显示' }}</button>
           </template>
-          <span class="dv" v-else>{{ detail.project.password ? '••••••' : '—' }}</span>
+          <CopyField
+            v-else
+            :value="detail.project.password"
+            :text="detail.project.password ? '••••••' : ''"
+            label="密码"
+            mono
+            masked
+          />
         </div>
 
         <template v-if="detail.hosting">
@@ -70,8 +84,22 @@
             <input v-if="editing" type="number" min="1" v-model.number="hostDays" class="pd-inp" @change="syncFromDays" />
             <span class="dv mono" v-else>{{ detail.host.totalDays }} 天</span>
           </div>
-          <div class="detail-field"><span class="dl">第几天</span><span class="dv mono">第 {{ detail.host.dayIndex }} 天</span></div>
-          <div class="detail-field"><span class="dl">执行进度</span><span class="dv mono">{{ detail.host.completed }} / {{ detail.host.planned }} 次</span></div>
+          <div class="detail-field"><span class="dl">第几天</span><span class="dv mono">{{ hostDayLabel }}</span></div>
+          <div class="detail-field"><span class="dl">剩余天数</span><span class="dv mono">{{ hostLeftText }}</span></div>
+          <div class="detail-field"><span class="dl">执行进度</span>
+            <span class="dv pd-progress">
+              <span class="pd-progress-text mono">{{ detail.host.completed }} / {{ detail.host.planned }} 次 · {{ progressPct }}%</span>
+              <span class="pd-progress-bar">
+                <span
+                  v-for="n in SEGMENT_TOTAL"
+                  :key="n"
+                  class="pd-progress-seg"
+                  :class="{ on: n <= progressSegments }"
+                  :style="n <= progressSegments ? { background: progressColor, borderColor: progressColor } : null"
+                ></span>
+              </span>
+            </span>
+          </div>
           <div class="detail-field"><span class="dl">剩余次数</span><span class="dv mono">{{ detail.host.remaining }} 次</span></div>
           <div class="detail-field"><span class="dl">上次确认</span><span class="dv mono">{{ detail.project.lastConfirmDate || '—' }}</span></div>
         </template>
@@ -88,7 +116,7 @@
         </div>
         <div class="detail-field" v-for="f in nameFields" :key="f.key"><span class="dl">{{ f.label }}</span>
           <input v-if="editing" v-model="draft[f.key]" class="pd-inp" />
-          <span class="dv" v-else>{{ detail.project[f.key] || '—' }}</span>
+          <CopyField v-else :value="detail.project[f.key]" :label="f.label" />
         </div>
 
         <p class="detail-section">费用</p>
@@ -113,7 +141,7 @@
         </div>
         <div class="detail-field"><span class="dl">备注</span>
           <input v-if="editing" v-model="draft.note" class="pd-inp" />
-          <span class="dv" v-else>{{ detail.project.note || '—' }}</span>
+          <CopyField v-else :value="detail.project.note" label="备注" wrap />
         </div>
       </div>
 
@@ -159,6 +187,14 @@
           <input type="number" min="1" v-model.number="addDays" class="pd-inp" />
           <span class="pd-renew-hint mono">当前周期 {{ detail.host.startDate }} → {{ detail.host.endDate }}</span>
         </div>
+        <!-- 按自然月给默认天数：填多少天就显示新周期的起止日，省得自己数 -->
+        <div class="pd-renew-row">
+          <span class="pd-renew-preview">
+            本次按自然月 <strong class="mono">{{ addPreview.days }} 天</strong>
+            <span class="mono">{{ addPreview.start }} → {{ addPreview.end }}</span>
+            <span v-if="addPreview.isGap" class="pd-renew-gap">（上一期已过期，新一期从收费日起算）</span>
+          </span>
+        </div>
         <div class="pd-renew-row">
           <span class="dl">收费金额</span>
           <input type="number" min="0" v-model.number="addAmount" class="pd-inp" />
@@ -184,11 +220,13 @@
 // 项目详情：只做「渲染 + 派发」，业务规则全在 services/projectDetail.js 与 projectService.js
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import SelectBox from '@/components/SelectBox.vue'
+import CopyField from '@/components/CopyField.vue'
 import { maskAccount } from '@/composables/useMask'
 import { PLATFORM_OPTIONS } from '@/domain/mask.js'
-import { STATE_LABEL } from '@/domain/project.js'
+import { STATE_LABEL, hostView, hostDayText, hostLeftLabel } from '@/domain/project.js'
 import { useConfirmClick } from '@/composables/useConfirmClick.js'
-import { todayLocal, isYmd, daysBetween, diffDays, endDateFromDays } from '@/utils/date.js'
+import { todayLocal, isYmd, daysBetween, diffDays, endDateFromDays, naturalMonthDays, nextCycleStart } from '@/utils/date.js'
+import { percentOf, progressColorByPercent, segmentsByPercent, SEGMENT_TOTAL } from '@/utils/progress.js'
 
 const props = defineProps({
   detail: { type: Object, required: true },
@@ -247,6 +285,16 @@ function submitEdit() {
 const hostStart = ref('')
 const hostEnd = ref('')
 const hostDays = ref(1)
+// 展示文案统一走 domain：未开始 = 「未开始」，到期 = 「还剩 N 天」
+const hostDayLabel = computed(() => (props.detail && props.detail.host ? hostDayText(props.detail.host) : ''))
+const hostLeftText = computed(() => (props.detail && props.detail.host ? hostLeftLabel(props.detail.host) : ''))
+// 执行进度：与代肝代办列表同一套百分比 / 色阶 / 10 格刻度
+const progressPct = computed(() => {
+  const h = props.detail && props.detail.host
+  return h ? percentOf(h.completed, h.planned) : 0
+})
+const progressSegments = computed(() => segmentsByPercent(progressPct.value))
+const progressColor = computed(() => progressColorByPercent(progressPct.value))
 function hostDayCount() {
   const n = Math.round(Number(hostDays.value) || 0)
   return n > 0 ? n : 1
@@ -278,15 +326,31 @@ const addAmount = ref(0)
 const addPaidAt = ref('')
 function toggleAdd() {
   if (addOpen.value) { addOpen.value = false; return }
-  // 默认加天数 = 原周期的日历跨度（结束日 − 开始日），不能用 totalDays（含首尾，会多 1 天）
-  const h = props.detail.host
-  addDays.value = (h && isYmd(h.startDate) && isYmd(h.endDate))
-    ? Math.max(1, diffDays(h.startDate, h.endDate))
-    : 30
+  // 默认加天数 = 新周期所在**自然月的实际天数**（28 / 30 / 31 自适应）。
+  // 以前用「原周期天数 − 1」，30 天的月份续费只给 29 天；现在与 service 的兜底同一套算法。
+  const hv = hostView(props.detail.project)
+  const cycleStart = nextCycleStart(hv.endDate, todayLocal())
+  addDays.value = Math.max(1, naturalMonthDays(cycleStart) || 30)
   addAmount.value = Number(props.detail.finance.periodFee) || 0
   addPaidAt.value = todayLocal()
   addOpen.value = true
 }
+
+// 续费预览：新周期的起止日（跟着「加天数 / 收费日期」实时变）
+const addPreview = computed(() => {
+  const hv = props.detail && props.detail.host ? props.detail.host : null
+  const payDate = isYmd(addPaidAt.value) ? addPaidAt.value : todayLocal()
+  const prevEnd = hv ? hv.endDate : ''
+  const start = nextCycleStart(prevEnd, payDate)
+  const n = Math.max(1, Math.round(Number(addDays.value) || naturalMonthDays(start) || 30))
+  const end = start ? endDateFromDays(start, n) : ''
+  return {
+    start,
+    end,
+    days: start && end ? daysBetween(start, end) : n,
+    isGap: !!prevEnd && !!payDate && payDate > prevEnd,
+  }
+})
 function doAdd() {
   const n = Math.max(1, Math.round(Number(addDays.value) || 0))
   if (!n) return
@@ -396,7 +460,23 @@ function toDatetimeLocal(iso) {
 .pd-renew-row .dl { width: 64px; flex-shrink: 0; opacity: 0.55; font-family: var(--font-mono); font-size: 11px; }
 .pd-renew-row .pd-inp { max-width: 150px; }
 .pd-renew-hint { font-size: 10px; opacity: 0.6; line-height: 1.6; }
+/* 续费预览：新周期起止日 —— 数字用等宽、天数加重，跟 hint 区分开 */
+.pd-renew-preview {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  font-size: 11px; line-height: 1.6; opacity: 0.8;
+}
+.pd-renew-preview strong { font-weight: 800; opacity: 1; }
+.pd-renew-gap { font-size: 10px; color: #b8860b; opacity: 0.9; }
 .pd-renew-actions { display: flex; gap: 6px; }
+/* 执行进度：与代肝代办列表同一套 10 格刻度 */
+.pd-progress { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pd-progress-text { font-variant-numeric: tabular-nums; }
+.pd-progress-bar { display: flex; gap: 1px; width: 96px; }
+.pd-progress-seg {
+  flex: 1 1 0; height: 7px;
+  border: 1px solid var(--border-color); background: transparent; opacity: 0.35;
+}
+.pd-progress-seg.on { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   .pd-popup { animation: none; }

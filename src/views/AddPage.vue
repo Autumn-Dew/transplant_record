@@ -156,7 +156,7 @@ import { projectsRepo, completionsRepo, gamesRepo, blueprintsRepo, blueprintGrou
 import { blueprintCopy, normalizeHex } from '@/domain/blueprints.js'
 import { readRememberedServices, rememberService as rememberServiceName } from '@/data/service-memory.js'
 import { newId } from '@/domain/completion.js'
-import { addMonth, addDays, fmtDate, isYmd, diffDays, todayLocal } from '@/utils/date'
+import { addMonth, addDays, fmtDate, isYmd, todayLocal, naturalMonthDays, nextCycleStart } from '@/utils/date'
 import { useConfirmClick } from '@/composables/useConfirmClick.js'
 import SelectBox from '@/components/SelectBox.vue'
 import ColorPicker from '@/components/ColorPicker.vue'
@@ -373,11 +373,11 @@ function openRenewalPrompt(candidate, form) {
   const prevStart = isYmd(host.startDate) ? host.startDate : fmtDate(candidate.createdAt)
   const prevEnd = isYmd(host.endDate) ? host.endDate : addMonth(prevStart)
   renewal.value = { candidate, form, prevStart, prevEnd }
-  // 天数：优先用本次表单填的「托管天数」，留空则沿用原周期天数
+  // 天数：优先用本次表单填的「托管天数」，留空则按新周期所在自然月的实际天数（28/30/31）
   const formDays = Number(form && form.hostDays)
   renewalDays.value = Number.isFinite(formDays) && formDays > 0
     ? Math.round(formDays)
-    : Math.max(1, (isYmd(host.startDate) && isYmd(host.endDate)) ? diffDays(host.startDate, host.endDate) : 30)
+    : Math.max(1, naturalMonthDays(nextCycleStart(prevEnd, todayLocal())) || 30)
   const fee = form && form.actualFee !== '' && form.actualFee != null ? form.actualFee : (form && form.totalFee)
   renewalAmount.value = Number(fee) || 0
   renewalPaidAt.value = todayLocal()

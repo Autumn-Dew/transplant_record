@@ -9,7 +9,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { KEYS, SCHEMA_VERSION, backupKey, readJSON, writeJSON } from '../data/storage.js'
-import { migrateProjects, migrateCompletions, makeBackup, rollbackFrom } from '../domain/migrate.js'
+import { migrateProjects, migrateCompletions, makeBackup, rollbackFrom, repairHostRecords, repairCompletionFields, dedupeHostingCompletions } from '../domain/migrate.js'
 import { normalizeGames, defaultGames, ensureGamesForRecords, gameKeyOf, gameNameOf } from '../domain/games.js'
 
 function backupOnce(name, records) {
@@ -94,6 +94,28 @@ export function runStartupMigration() {
     } catch (e) {
       report.errors.push(name + ': ' + String(e && e.message ? e.message : e))
     }
+  }
+
+  // ── 5.2 老数据校正：托管派生字段 + 执行记录补齐 / 同日重复去重 ──
+  //   只修派生字段与记录结构，不动「已完成次数」这类用户业务值；
+  //   两边有实质差异时交给「设置 → 数据体检」由用户确认（那次才改业务值）。
+  try {
+    const repairedHosts = repairHostRecords(normalizedProjects)
+    if (repairedHosts.changed > 0) {
+      if (backupOnce('accounts', rawProjects)) report.backups.push(backupKey('accounts'))
+      writeJSON(KEYS.ACCOUNTS, repairedHosts.records)
+      report.hostsRepaired = repairedHosts.changed
+    }
+    const fixedCompletions = repairCompletionFields(mc.records)
+    const deduped = dedupeHostingCompletions(fixedCompletions.records, repairedHosts.records)
+    if (fixedCompletions.changed > 0 || deduped.removed > 0) {
+      if (backupOnce('completions', rawCompletions)) report.backups.push(backupKey('completions'))
+      writeJSON(KEYS.COMPLETIONS, deduped.records)
+      report.completionsRepaired = fixedCompletions.changed
+      report.duplicatesRemoved = deduped.removed
+    }
+  } catch (e) {
+    report.errors.push('repair: ' + String(e && e.message ? e.message : e))
   }
 
   // ── 5. 记录数据版本 ──
