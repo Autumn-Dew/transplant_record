@@ -155,3 +155,25 @@ export function writeReportTheme(id, gameId) {
   } catch { /* 存储失败不影响当前会话 */ }
   return key
 }
+
+/* ── 从列表里移除的内置主题 ──
+   只影响「外观」面板里的可选列表，不动主题本身的数据，也不动当前选择
+   （调用方负责把正在用的那个回落到经典）。存的是 id 数组，随时可以清空恢复。
+   经典不在列表里（它是独立的「经典外观」按钮），所以不接受也不记录。 */
+const HIDABLE_THEME_IDS = REPORT_THEME_IDS.filter(id => id !== CLASSIC.id)
+export function readHiddenReportThemes() {
+  try {
+    const raw = readJSON(KEYS.REPORT_THEME_HIDDEN, [])
+    if (!Array.isArray(raw)) return []
+    return raw.filter(id => HIDABLE_THEME_IDS.includes(String(id || '')))
+  } catch { return [] }
+}
+export function writeHiddenReportThemes(ids) {
+  const list = [...new Set(
+    (Array.isArray(ids) ? ids : [])
+      .map(id => String(id || ''))
+      .filter(id => HIDABLE_THEME_IDS.includes(id)),
+  )]
+  try { writeJSON(KEYS.REPORT_THEME_HIDDEN, list) } catch { /* 同上 */ }
+  return list
+}

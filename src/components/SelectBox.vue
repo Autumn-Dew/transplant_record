@@ -113,10 +113,22 @@ function onDocClick(e) {
   if (triggerRef.value && triggerRef.value.contains(e.target)) return
   open.value = false
 }
+let scrollTick = null
 function closeOnScroll(e) {
   // 面板内部滚动不关闭（支持滚轮浏览选项）
   if (open.value && panelRef.value && e && e.target && panelRef.value.contains(e.target)) return
-  open.value = false
+  if (!open.value) return
+  if (scrollTick) return
+  // 滚动时让面板跟着 trigger 走，而不是直接关掉。
+  // 以前这里无条件 open = false：页面只要有轻微滚动（连「点开那一刻因为聚焦产生的滚动」
+  // 都算），面板刚出现就消失，看起来像点了没反应。只有 trigger 滚出视口才真的关闭。
+  scrollTick = requestAnimationFrame(() => {
+    scrollTick = null
+    if (!open.value) return
+    const r = triggerRef.value ? triggerRef.value.getBoundingClientRect() : null
+    if (!r || r.bottom < 0 || r.top > window.innerHeight) { open.value = false; return }
+    updatePos()
+  })
 }
 
 onMounted(() => {
@@ -128,6 +140,7 @@ onUnmounted(() => {
   document.removeEventListener('click', onDocClick)
   window.removeEventListener('scroll', closeOnScroll, true)
   window.removeEventListener('resize', closeOnScroll)
+  if (scrollTick) { cancelAnimationFrame(scrollTick); scrollTick = null }
 })
 </script>
 

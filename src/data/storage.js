@@ -27,6 +27,9 @@ export const KEYS = {
   REPORT_BG: 'tr-report-bg',
   // 每日汇报主题皮肤（与背景、应用主题三方各自独立）
   REPORT_THEME: 'tr-report-theme',
+  // 从外观列表里移除的内置主题 / 内置背景（只影响选择列表，随时可以恢复）
+  REPORT_THEME_HIDDEN: 'tr-report-theme-hidden',
+  REPORT_BG_HIDDEN: 'tr-report-bg-hidden',
   // 价格一览的画布外观（原版 / 终末地风格，独立于应用主题）
   PRICE_THEME: 'tr-price-theme',
   // 价格一览的画布背景图（压缩后的 dataURL；不设则用纯色底）

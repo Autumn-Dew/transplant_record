@@ -97,10 +97,10 @@
                 <input class="rp-tpl-inp" :value="line.label" placeholder="这一行的名字（不需要就点 × 删掉）" @input="setLine(card.id, li, 'label', $event.target.value)" />
                 <button
                   class="rp-tpl-mini"
-                  :class="{ on: line.kind === 'text' }"
-                  :title="line.kind === 'text' ? '文本型：直接填内容；点一下改按钮型' : '按钮型：完成 / 未完成；点一下改文本型'"
-                  @click="setLine(card.id, li, 'kind', line.kind === 'text' ? 'check' : 'text')"
-                >{{ line.kind === 'text' ? '文本' : '按钮' }}</button>
+                  :class="{ on: true }"
+                  :title="'点一下切换：按钮 → 文本 → 计时 → 单次 → 顺延 → 按钮'"
+                  @click="cycleLineKind(card.id, li, line.kind)"
+                >{{ rowKindLabel(line.kind) }}</button>
                 <button
                   class="rp-tpl-mini rp-tpl-hide"
                   :class="{ off: line.visible === false }"
@@ -250,15 +250,15 @@ function setRowLabel(kind, index, value) {
   if (next[index]) next[index].label = value
   props.draft[kind] = next
 }
-function setRowKind(kind, index, value) {
-  const next = rawRows(kind)
-  if (next[index]) next[index].kind = value === 'text' ? 'text' : 'check'
-  props.draft[kind] = next
-}
-// ── 行类型三态：按钮 → 文本 → 倒计时 ──
+// ── 行类型五态：按钮 → 文本 → 计时 → 单次 → 顺延 ──
 const ROW_CYCLE = ['check', 'text', 'countdown', 'oneshot', 'roll']
 const ROW_LABEL = { check: '按钮', text: '文本', countdown: '计时', oneshot: '单次', roll: '顺延' }
 function rowKindLabel(kind) { return ROW_LABEL[kind] || '按钮' }
+function setRowKind(kind, index, value) {
+  const next = rawRows(kind)
+  if (next[index]) next[index].kind = ROW_CYCLE.includes(value) ? value : 'check'
+  props.draft[kind] = next
+}
 function cycleRowKind(kind, index) {
   const next = rawRows(kind)
   const row = next[index]
@@ -360,7 +360,22 @@ function addCard() {
 function setLine(id, index, field, value) {
   const card = layout.value.find(c => c.id === id)
   if (!card || !Array.isArray(card.lines) || !card.lines[index]) return
-  card.lines[index][field] = field === 'kind' ? (value === 'text' ? 'text' : 'check') : value
+  const line = card.lines[index]
+  if (field === 'kind') {
+    // 自定义卡片的行与内置任务项一样支持五种：按钮 / 文本 / 计时 / 单次 / 顺延。
+    // 以前这里写死成「不是 text 就是 check」，所以自定义卡片只有两档。
+    line.kind = ROW_CYCLE.includes(value) ? value : 'check'
+    if (line.kind === 'countdown') {
+      if (!Number.isFinite(Number(line.base))) line.base = null
+      if (!line.baseDate) line.baseDate = new Date().toISOString().slice(0, 10)
+    }
+    return
+  }
+  line[field] = value
+}
+function cycleLineKind(id, index, kind) {
+  const cur = ROW_CYCLE.includes(kind) ? kind : 'check'
+  setLine(id, index, 'kind', ROW_CYCLE[(ROW_CYCLE.indexOf(cur) + 1) % ROW_CYCLE.length])
 }
 function addLine(id) {
   const card = layout.value.find(c => c.id === id)

@@ -298,7 +298,9 @@
               </div>
             </template>
 
-            <!-- 自定义卡片：标题 + 可增删的条目行 -->
+            <!-- 自定义卡片：标题 + 可增删的条目行
+                 行类型与内置任务项同一套（按钮 / 文本 / 计时 / 单次 / 顺延），
+                 类型在「模板 → 卡片与布局」里点按钮切换，这里只负责填内容。 -->
             <template v-else>
               <div class="rp-card-head">{{ card.title }}</div>
               <div class="rp-card-body">
@@ -306,11 +308,45 @@
                   <template v-for="(line, i) in card.lines" :key="i">
                   <div v-if="line.visible !== false" class="rp-task-row rp-task-grid">
                     <input v-model="line.label" class="rp-inp rp-free-inp" :placeholder="`第 ${i + 1} 行`" />
-                    <template v-if="line.kind !== 'text'">
+                    <!-- 计时：填一个数，隔天自动减一 -->
+                    <span v-if="line.kind === 'countdown'" class="rp-countdown">
+                      <input
+                        type="number"
+                        class="rp-inp rp-cd-inp"
+                        :value="customCountdown(card, i)"
+                        placeholder="填写"
+                        @change="setCustomCountdown(card, i, $event.target.value)"
+                      />
+                      <span class="rp-cd-unit">天</span>
+                    </span>
+                    <!-- 顺延：两个格子，跨天自动把「变更后」挪成「变更前」 -->
+                    <template v-else-if="line.kind === 'roll'">
+                      <input
+                        :value="customRoll(card, i).before"
+                        class="rp-inp"
+                        placeholder="变更前"
+                        @input="setCustomRoll(card, i, 'before', $event.target.value)"
+                      />
+                      <input
+                        :value="customRoll(card, i).after"
+                        class="rp-inp"
+                        placeholder="变更后"
+                        @input="setCustomRoll(card, i, 'after', $event.target.value)"
+                      />
+                    </template>
+                    <!-- 单次：只在这份日报里有效，切走 / 重开就清空 -->
+                    <input
+                      v-else-if="line.kind === 'oneshot'"
+                      :value="customOneshot(card, i)"
+                      class="rp-inp rp-cell-wide rp-free-inp"
+                      placeholder="填写"
+                      @input="setCustomOneshot(card, i, $event.target.value)"
+                    />
+                    <template v-else-if="line.kind !== 'text'">
                       <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${i}`" :checked="customDone(card, i) === true" @change="setCustomRow(card, i, { done: true })" /><span class="rp-radio-box"></span>完成</label>
                       <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${i}`" :checked="customDone(card, i) === false" @change="setCustomRow(card, i, { done: false })" /><span class="rp-radio-box"></span>未完成</label>
                     </template>
-                    <input v-else :value="customValue(card, i)" class="rp-inp rp-cell-wide rp-free-inp" placeholder="填写" @input="setCustomRow(card, i, { value: $event.target.value })"
+                    <input v-else :value="customValue(card, i)" class="rp-inp rp-cell-wide rp-free-inp" placeholder="填写" @input="setCustomRow(card, i, { value: $event.target.value })" />
                   </div>
                   </template>
                 </div>
@@ -369,10 +405,9 @@
                   </span>
                 </button>
                 <button
-                  v-if="t.skinId"
                   class="rp-skin-del"
-                  title="删除这套导入的皮肤"
-                  @click.stop="removeSkin(t.skinId)"
+                  :title="t.skinId ? '删除这套导入的皮肤（数据一起删掉）' : '从列表里移除这套内置主题（随时可以在下面点「恢复列表」找回）'"
+                  @click.stop="removeThemeItem(t)"
                 >×</button>
               </div>
             </div>
@@ -404,10 +439,9 @@
                   </span>
                 </button>
                 <button
-                  v-if="b.skinId"
                   class="rp-skin-del"
-                  title="删除这套导入的皮肤"
-                  @click.stop="removeSkin(b.skinId)"
+                  :title="b.skinId ? '删除这套导入的皮肤（数据一起删掉）' : '从列表里移除这套内置背景（随时可以在下面点「恢复列表」找回）'"
+                  @click.stop="removeBgItem(b)"
                 >×</button>
               </div>
             </div>
@@ -419,6 +453,12 @@
           <button class="rp-classic-btn" @click="exportLook" title="把当前外观导出成 .json 皮肤包；内置外观也能导出，导出的 CSS 可以直接改">导出外观</button>
           <button class="rp-classic-btn" @click="importSkin" title="选一个 .json 皮肤包导入；导入后可在列表里直接套用或删除">导入皮肤</button>
           <button class="rp-classic-btn" @click="downloadSkinExample" title="下载一份皮肤包示例（含变量清单与写法约定），可交给别的 agent 照着改">下载示例</button>
+          <button
+            v-if="hiddenThemes.length || hiddenBgs.length"
+            class="rp-classic-btn"
+            :title="`把从列表里移除的 ${hiddenThemes.length} 套主题、${hiddenBgs.length} 套背景全部找回来`"
+            @click="restoreLookList"
+          >恢复列表</button>
           <button
             class="rp-classic-btn"
             :class="{ active: isClassicLook }"
@@ -565,7 +605,7 @@ import { REPORT_TEXT_FIELDS, fillReportVars } from '@/domain/report-template.js'
 import { updateGame } from '@/services/gameService.js'
 import { updateProject, reconcileMissedDays } from '@/services/projectService.js'
 import { KEYS, readJSON, writeJSON } from '@/data/storage.js'
-import { REPORT_BACKGROUNDS, CLASSIC_REPORT_BG, readReportBg, writeReportBg, findReportBg, bgTone } from '@/data/report-backgrounds.js'
+import { REPORT_BACKGROUNDS, CLASSIC_REPORT_BG, readReportBg, writeReportBg, findReportBg, bgTone, readHiddenReportBgs, writeHiddenReportBgs } from '@/data/report-backgrounds.js'
 import {
   readZoneImages, writeZoneImages, addZoneImage, removeZoneImage, purgeZoneImageRefs,
   fileToZoneImage, zoneImagesChars,
@@ -577,7 +617,7 @@ import { copyText as copyToClipboard } from '@/utils/clipboard.js'
 import { readCopyTextEnabled, COPY_BTN_EVENT } from '@/data/report-copy-btn.js'
 import { warn } from '@/utils/devlog.js'
 import { readSkins, writeSkins, parseSkinPackage, scopeSkinCss, skinThemeClass, skinBgClass, SKIN_CSS_VARS, buildSkinExample } from '@/data/report-skins.js'
-import { REPORT_THEMES, CLASSIC_REPORT_THEME, readReportTheme, writeReportTheme, findReportTheme } from '@/data/report-themes.js'
+import { REPORT_THEMES, CLASSIC_REPORT_THEME, readReportTheme, writeReportTheme, findReportTheme, readHiddenReportThemes, writeHiddenReportThemes } from '@/data/report-themes.js'
 import { useConfirmClick, CONFIRM_TIMES } from '@/composables/useConfirmClick.js'
 import { APP_SIGN } from '@/data/app-info.js'
 import { downloadBlob } from '@/utils/clipboard.js'
@@ -781,8 +821,37 @@ const customBgs = computed(() => customSkins.value.filter(k => k.background).map
   id: 'skin-' + k.id, label: k.background.label, tone: k.background.tone,
   hint: '导入的皮肤「' + k.name + '」', bg: '', skinId: k.id,
 })))
-const allThemes = computed(() => [...REPORT_THEMES, ...customThemes.value])
-const allBgs = computed(() => [...REPORT_BACKGROUNDS, ...customBgs.value])
+// 从列表里移除掉的内置主题 / 背景：只影响这份候选列表，主题与背景本身的数据不动
+const hiddenThemes = ref(readHiddenReportThemes())
+const hiddenBgs = ref(readHiddenReportBgs())
+const allThemes = computed(() => [
+  ...REPORT_THEMES.filter(t => !hiddenThemes.value.includes(t.id)),
+  ...customThemes.value,
+])
+const allBgs = computed(() => [
+  ...REPORT_BACKGROUNDS.filter(b => !hiddenBgs.value.includes(b.id)),
+  ...customBgs.value,
+])
+// 「列表里移除」只作用于内置那几套；导入的皮肤是真删除（数据一起删）
+function removeThemeItem(t) {
+  if (!t) return
+  if (t.skinId) { removeSkin(t.skinId); return }
+  hiddenThemes.value = writeHiddenReportThemes([...hiddenThemes.value, t.id])
+  if (reportThemeId.value === t.id) setReportTheme(CLASSIC_REPORT_THEME.id)
+  flashNotice('已从列表移除「' + t.label + '」，可点「恢复列表」找回来')
+}
+function removeBgItem(b) {
+  if (!b) return
+  if (b.skinId) { removeSkin(b.skinId); return }
+  hiddenBgs.value = writeHiddenReportBgs([...hiddenBgs.value, b.id])
+  if (reportBgId.value === b.id) setReportBg(CLASSIC_REPORT_BG.id)
+  flashNotice('已从列表移除「' + b.label + '」，可点「恢复列表」找回来')
+}
+function restoreLookList() {
+  hiddenThemes.value = writeHiddenReportThemes([])
+  hiddenBgs.value = writeHiddenReportBgs([])
+  flashNotice('外观列表已恢复全部内置主题与背景')
+}
 
 // 外观按游戏分开存：切游戏时重新读该游戏上次选的那套
 const reportBgId = ref(readReportBg())
@@ -1541,15 +1610,11 @@ function applyTask() {
   // 自动切换到该项目对应的游戏页（game 可能存 id 也可能存名字，统一成 key 再比）
   const g = gameKeyOfRecord(t)
   if (g && g !== reportGame.value) switchGame(g)
-  // 资源：按**该项目所属游戏**重建资源项，并回填该项目上次记录的「变更后」数值。
-  // 不做这一步的话：同游戏换项目时 reportGame 没变化 → watch 不触发 → 资源还停在上一个项目。
-  const roll = loadRoll()[selectedTaskId.value] || {}
-  resetResourcesForGame(g, roll)
-  nextTick(() => {
-    // switchGame 会触发 watch(reportGame) 在本轮 flush 里重建一次资源项，
-    // 这里按同一份 roll 再建一次，保证「选中项目 → 资源数据填入」不会被覆盖掉。
-    resetResourcesForGame(g, roll)
-  })
+  // 资源：按该项目所属游戏重建资源项，并回填该项目上次记的数值。
+  // 同游戏换项目时 reportGame 没变，watch 不会触发，所以这里必须自己再跑一次；
+  // nextTick 那次是兜住 switchGame 引起的连锁刷新，避免被后一次覆盖成空。
+  hydrateResources()
+  nextTick(() => hydrateResources())
 }
 
 // ── 任务行（按游戏缓存）──
@@ -1695,6 +1760,55 @@ function customValue(card, i) {
 }
 function setCustomRow(card, i, patch) {
   setRowState('custom', customKey(card, i), patch)
+}
+
+// ── 自定义卡片的另外四种行类型（计时 / 单次 / 顺延）──
+// 键统一用 customKey：自定义行的名字可以重复、也可以为空，拿名字当键会串行；
+// customKey = 卡片 id + 行序，和完成状态用的是同一个键。
+function customCountdown(card, i) {
+  const v = countdownToday(cdOf.value[customKey(card, i)], todayRef.value)
+  return v == null ? '' : v
+}
+function setCustomCountdown(card, i, raw) {
+  const n = Number(raw)
+  const next = raw === '' || !Number.isFinite(n) ? null : n
+  cdMap.value = writeCountdown(selectedTaskId.value, customKey(card, i), next, localToday())
+}
+function customRoll(card, i) {
+  const st = resState(customKey(card, i)) || {}
+  return {
+    before: st.before == null ? '' : String(st.before),
+    after: st.after == null ? '' : String(st.after),
+  }
+}
+function setCustomRoll(card, i, field, value) {
+  const key = customKey(card, i)
+  const today = localToday()
+  const st = resState(key) || {}
+  const next = {
+    before: st.before == null ? '' : String(st.before),
+    after: st.after == null ? '' : String(st.after),
+  }
+  // 跨天了先前移，再写新值（与资源行同一套顺延语义）
+  if (st.date && st.date !== today && next.after !== '') {
+    next.before = next.after
+    next.after = ''
+  }
+  next[field] = value
+  rtMap.value = writeRuntime(selectedTaskId.value, { resources: { [key]: { ...next, date: today } } })
+  syncRows(reportGame.value)
+}
+// 单次行：不落任何存储，只挂在组件内会话表上（前缀 custom 避免和任务行撞键）
+function customOneshot(card, i) {
+  const own = oneshotSession[reportGame.value]
+  const v = own ? own['custom|' + customKey(card, i)] : undefined
+  return v == null ? '' : String(v)
+}
+function setCustomOneshot(card, i, value) {
+  const gameId = reportGame.value
+  if (!gameId) return
+  const own = oneshotSession[gameId] || (oneshotSession[gameId] = Object.create(null))
+  own['custom|' + customKey(card, i)] = value
 }
 
 function rowState(kind, label) {
@@ -1858,14 +1972,21 @@ const titleText = computed(() => {
 watch(titleText, (text) => setTitle(text), { immediate: true })
 
 // 资源名属于模板（在模板面板增删改），数字属于这个托管
+// 唯一来源：草稿（没有草稿就用预设）+ 这个托管的运行时数值 + 旧机制 tr-report-roll 兜底。
+// 以前这里还有一个 resetResourcesForGame 走「内置预设」，切到自建游戏时预设是空的，
+// 它会把这里按草稿读出来的资源项覆盖成空列表 —— 表现为「新游戏资源行不见了，
+// 要切一下卡片显隐或做点别的操作才又冒出来」。现在只留这一条链路。
 const resources = ref([])
 function hydrateResources() {
   const tpl = draftFor(reportGame.value)
   const labels = Array.isArray(tpl.resources) ? tpl.resources.filter(Boolean) : []
   const today = localToday()
+  const roll = selectedTaskId.value ? (loadRoll()[selectedTaskId.value] || {}) : {}
   resources.value = labels.map(label => {
     const st = resState(label) || {}
-    let before = st.before == null ? '' : String(st.before)
+    let before = st.before == null
+      ? (roll[label] === undefined || roll[label] === null ? '' : String(roll[label]))
+      : String(st.before)
     let after = st.after == null ? '' : String(st.after)
     // ── 顺延（机制，不是按钮）──
     // 上次填「变更后」是在更早的日子 → 它今天就成了「变更前」，变更后清空。
@@ -1886,41 +2007,9 @@ watch(selectedTaskId, () => { rtMap.value = readRuntimeMap() }, { immediate: tru
 // 保存「变更后」→ 下次回填到「变更前」。仅在点击「导出图片 / 复制到剪切板」时触发（不再实时保存）
 
 
-// ── 今日获取资源：默认项按游戏重建，并回填该项目上次记录的「变更后」 ──
-function defaultResourceLabels(gameId) {
-  const game = findGame(gamesRepo.state.value, gameId)
-  return reportPresetFor(gameId, game).resources
-}
-function resetResourcesForGame(game, roll = {}) {
-  const labels = [...defaultResourceLabels(game)]
-  Object.keys(roll || {}).forEach(label => {
-    if (label && !labels.includes(label)) labels.push(label)
-  })
-  resources.value = labels.map(label => {
-    const st = resState(label) || {}
-    return {
-      label,
-      before: st.before != null ? String(st.before) : (roll[label] !== undefined ? roll[label] : ''),
-      after: st.after != null ? String(st.after) : '',
-    }
-  })
-}
-
-// 切换游戏页时按该游戏重建资源项；若当前已选中项目，顺带回填它上次记的数值
-watch(reportGame, (game) => {
-  const roll = selectedTaskId.value ? (loadRoll()[selectedTaskId.value] || {}) : {}
-  resetResourcesForGame(game, roll)
-})
-
-// 重启后首次进日报时，游戏目录（gamesRepo）可能还没 hydrate 完，
-// reportPresetFor 取不到预设 → 资源被初始化成空，之后不会再补。
-// 这里等目录就绪后再补一次；只在资源仍为空时补，不覆盖草稿里已有的内容。
-watch(() => gamesRepo.state.value.length, (n) => {
-  if (!n || resources.value.length) return
-  const g = reportGame.value || (reportGames.value[0] ? reportGames.value[0].id : '')
-  if (!g) return
-  resetResourcesForGame(g, {})
-})
+// ── 今日获取资源 ──
+// 资源项现在只有一条来源：hydrateResources（草稿 / 预设 + 运行时数值 + roll 兜底）。
+// 切游戏、换项目都走它，避免两条链路互相覆盖。
 
 // ── 资源数值即时记忆（300ms 防抖）──
 // 以前只有「导出图片 / 复制到剪贴板」成功后才写 tr-report-roll：
@@ -1982,7 +2071,9 @@ function resetAll() {
   currentRows.value.daily.forEach(t => { if (t.kind === 'check') setRowState('daily', t.label, { done: true }) })
   currentRows.value.weekly.forEach(t => { if (t.kind === 'check') setRowState('weekly', t.label, { done: true }) })
   resources.value = []
-  defaultResourceLabels(reportGame.value).forEach(label => {
+  // 资源名仍按模板走（草稿 / 预设），数值清空
+  const tpl = draftFor(reportGame.value)
+  ;(Array.isArray(tpl.resources) ? tpl.resources.filter(Boolean) : []).forEach(label => {
     resources.value.push({ label, before: '', after: '' })
   })
   resetPlan()

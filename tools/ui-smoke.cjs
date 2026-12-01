@@ -536,7 +536,12 @@ async function main() {
 
   // ── 日报的托管项目下拉：面板必须盖在卡片之上（画布分区层与内容层叠顺序的回归点）──
   await js(`(() => { const t = document.querySelector('.rp-meta .sb-trigger'); if (t) t.click(); return !!t })()`)
-  await sleep(350)
+  // Vue 的更新是异步的：轮询等面板真的挂上，固定 sleep 在慢机器上会抖
+  for (let i = 0; i < 12; i++) {
+    if (await js(`!!document.querySelector('.sb-panel')`)) break
+    await sleep(80)
+  }
+  await sleep(120)
   const dropView = await js(`(() => {
     const panel = document.querySelector('.sb-panel')
     if (!panel) return { open: false }
@@ -553,6 +558,15 @@ async function main() {
   check('日报的托管项目下拉能正常弹出（不被卡片盖住）', !!(dropView.open && dropView.inside && dropView.onTop), dropView)
   await js(`(() => { document.body.click(); return true })()`)
   await sleep(200)
+
+  // 切游戏页签：资源行不能被「内置预设为空」的那条链路覆盖掉（新游戏尤其）
+  const resBefore = await js(`document.querySelectorAll('.rp-wrap .rp-res-row').length`)
+  await js(`(() => { const t = [...document.querySelectorAll('.rp-wrap .rp-game-tabs button')].find(x => !x.classList.contains('active')); if (t) t.click(); return !!t })()`)
+  await sleep(400)
+  const resAfter = await js(`document.querySelectorAll('.rp-wrap .rp-res-row').length`)
+  check('切游戏页签后，今日获取资源不会被清空', resAfter >= resBefore, { resBefore, resAfter })
+  await js(`(() => { const t = [...document.querySelectorAll('.rp-wrap .rp-game-tabs button')].find(x => !x.classList.contains('active')); if (t) t.click(); return !!t })()`)
+  await sleep(300)
 
   // ── 汇报外观：主题（内容皮肤）与背景（画布底层）彻底解耦 ──
   await js(`(() => { const b = document.querySelector('.rp-look-btn .rc-global-btn'); if (b) b.click(); return !!b })()`)
@@ -581,6 +595,40 @@ async function main() {
   check(`汇报主题 ${THEME_COUNT} 套，且主题 / 背景分区呈现`, picker.themes === THEME_COUNT && picker.secs.some(x => x.startsWith('内容主题')) && picker.secs.some(x => x.startsWith('画布背景')))
   check(`背景选项 ${BG_COUNT} 套`, picker.bgs === BG_COUNT)
   check('外观面板可一键下载皮肤示例', await js(`!![...document.querySelectorAll('.modal-mask .rp-look-foot .rp-classic-btn')].find(b => b.textContent.includes('下载示例'))`))
+
+  // 内置主题 / 背景也能从列表移除，并且能一键恢复
+  const delTheme = await js(`(() => {
+    const cells = [...document.querySelectorAll('.modal-mask .rp-skin-cell')]
+    const cell = cells.find(c => c.querySelector('.rp-theme-card'))
+    const del = cell ? cell.querySelector('.rp-skin-del') : null
+    const before = document.querySelectorAll('.modal-mask .rp-theme-card').length
+    if (del) del.click()
+    return { before, clicked: !!del }
+  })()`)
+  await sleep(450)
+  const afterDelTheme = await js(`document.querySelectorAll('.modal-mask .rp-theme-card').length`)
+  const restoreShown = await js(`!![...document.querySelectorAll('.modal-mask .rp-look-foot .rp-classic-btn')].find(b => b.textContent.includes('恢复列表'))`)
+  await js(`(() => { const b = [...document.querySelectorAll('.modal-mask .rp-look-foot .rp-classic-btn')].find(x => x.textContent.includes('恢复列表')); if (b) b.click(); return !!b })()`)
+  await sleep(450)
+  const afterRestore = await js(`document.querySelectorAll('.modal-mask .rp-theme-card').length`)
+  check('内置主题可从列表移除，并能一键恢复', delTheme.clicked && afterDelTheme === delTheme.before - 1 && restoreShown && afterRestore === delTheme.before,
+    { ...delTheme, afterDelTheme, restoreShown, afterRestore })
+
+  const delBg = await js(`(() => {
+    const cells = [...document.querySelectorAll('.modal-mask .rp-skin-cell')]
+    const cell = cells.find(c => c.querySelector('.rp-bg-card'))
+    const del = cell ? cell.querySelector('.rp-skin-del') : null
+    const before = document.querySelectorAll('.modal-mask .rp-bg-card').length
+    if (del) del.click()
+    return { before, clicked: !!del }
+  })()`)
+  await sleep(450)
+  const afterDelBg = await js(`document.querySelectorAll('.modal-mask .rp-bg-card').length`)
+  await js(`(() => { const b = [...document.querySelectorAll('.modal-mask .rp-look-foot .rp-classic-btn')].find(x => x.textContent.includes('恢复列表')); if (b) b.click(); return !!b })()`)
+  await sleep(450)
+  const afterRestoreBg = await js(`document.querySelectorAll('.modal-mask .rp-bg-card').length`)
+  check('内置背景可从列表移除，并能一键恢复', delBg.clicked && afterDelBg === delBg.before - 1 && afterRestoreBg === delBg.before,
+    { ...delBg, afterDelBg, afterRestoreBg })
 
   const lookBefore = await js(`(() => {
     const w = document.querySelector('.rp-wrap')
@@ -717,6 +765,40 @@ async function main() {
   })()`)
   await sleep(400)
   await shot('19-report-conflict')
+
+  // ── 自定义 key 游戏的资源行：切走再切回不能丢 ──
+  // 回归点：资源名只存在草稿里（没有配全局预设）时，切游戏会让「内置预设」那条链路
+  // 把资源项覆盖成空，于是画布上整块消失，要等下一次无关更新才回来。
+  await js(`(() => {
+    const games = JSON.parse(localStorage.getItem('tr-games') || '[]')
+    if (!games.some(g => g.id === 'probekey')) {
+      games.push({ id:'probekey', name:'探针游戏', short:'PB', order:99, enabled:true, archived:false, services:[] })
+      localStorage.setItem('tr-games', JSON.stringify(games))
+    }
+    const d = JSON.parse(localStorage.getItem('tr-report-draft') || '{}')
+    d.probekey = { text: {}, daily: [], weekly: [], resources: ['探针树脂', '探针原石'], layout: [] }
+    localStorage.setItem('tr-report-draft', JSON.stringify(d))
+    return true
+  })()`)
+  await win.webContents.reload()
+  await sleep(2200)
+  await js(`(() => { const b = [...document.querySelectorAll('.rc-sub-func-btn')].find(x => (x.title||'') === '代肝日报'); if (b) b.click(); return !!b })()`)
+  await sleep(1200)
+  const resCountOf = name => js(`(() => {
+    const tab = [...document.querySelectorAll('.rp-game-tabs button')].find(x => x.textContent.includes(${JSON.stringify(name)}))
+    if (!tab) return -1
+    tab.click()
+    return document.querySelectorAll('.rp-wrap .rp-res-row').length
+  })()`)
+  await resCountOf('探针游戏')
+  await sleep(500)
+  const probeFirst = await js(`document.querySelectorAll('.rp-wrap .rp-res-row').length`)
+  await resCountOf('终末地')
+  await sleep(500)
+  const probeAfterSwitch = await resCountOf('探针游戏')
+  await sleep(500)
+  const probeBack = await js(`document.querySelectorAll('.rp-wrap .rp-res-row').length`)
+  check('自定义 key 游戏：切走再切回，资源行不被清空', probeFirst === 2 && probeBack === 2, { probeFirst, probeAfterSwitch, probeBack })
 
   check('渲染进程无错误日志', errors.length === 0, errors.slice(0, 5))
   if (failures.length) {

@@ -643,3 +643,25 @@ export function writeReportBg(id, gameId) {
   } catch { /* 存储失败不影响当前会话 */ }
   return key
 }
+
+/* ── 从列表里移除的内置背景 ──
+   和主题那边同一套语义：只影响「外观」面板里的可选列表，
+   不动背景数据，也不动当前选择（调用方负责回落到默认背景）。
+   纯白是独立的「经典外观」按钮里的兜底底，不在列表里，所以不接受也不记录。 */
+const HIDABLE_BG_IDS = REPORT_BG_IDS.filter(id => id !== DEFAULT_BG.id)
+export function readHiddenReportBgs() {
+  try {
+    const raw = readJSON(KEYS.REPORT_BG_HIDDEN, [])
+    if (!Array.isArray(raw)) return []
+    return raw.filter(id => HIDABLE_BG_IDS.includes(String(id || '')))
+  } catch { return [] }
+}
+export function writeHiddenReportBgs(ids) {
+  const list = [...new Set(
+    (Array.isArray(ids) ? ids : [])
+      .map(id => String(id || ''))
+      .filter(id => HIDABLE_BG_IDS.includes(id)),
+  )]
+  try { writeJSON(KEYS.REPORT_BG_HIDDEN, list) } catch { /* 同上 */ }
+  return list
+}
