@@ -204,8 +204,8 @@ const SFX_SELECTOR = [
   'button', '[role="button"]', '.rc-global-btn', '.tl-entry-btn', '.folder-chip',
   '.sb-trigger', '.sb-option', '.page-tab', '.copyable',
   'input', 'select', 'textarea', '[contenteditable]', 'label',
-  // 可点击但不是按钮的元素：游戏列表项、画布里的行与信息栏
-  '.gm-item',
+  // 可点击但不是按钮的元素：游戏列表项、画布里的行与信息栏、价格外观包里的皮肤行
+  '.gm-item', '.pr-skin-item',
   '.rp-wrap .rp-task-row', '.rp-wrap .rp-card-head', '.rp-wrap .rp-meta',
 ].join(',')
 function onGlobalClick(e) {

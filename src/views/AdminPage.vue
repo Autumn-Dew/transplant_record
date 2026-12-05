@@ -425,7 +425,7 @@ async function importJSON(e) {
   background: var(--bg-secondary); border-color: var(--border-color); color: var(--text-secondary);
   font-weight: 600; box-shadow: none;
 }
-.ad-btn-hide.is-hidden:hover { background: var(--btn-hover-bg, var(--border-color)); color: var(--btn-hover-fg, #fff); filter: none; }
+.ad-btn-hide.is-hidden:hover { background: var(--btn-hover-bg, var(--border-color)); color: var(--btn-hover-text, #fff); filter: none; }
 .ad-btn-hide-sm { width: 44px; padding: 0; }
 .ad-inp-hidden { opacity: 0.45; text-decoration: line-through; }
 .ad-item-hidden { opacity: 0.5; }

@@ -449,7 +449,7 @@ function removeLine(id, index) {
   border: 1px solid var(--border-color); background: var(--bg-secondary);
   color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; font-weight: 600; cursor: pointer;
 }
-.rp-tpl-mini:hover { background: var(--btn-hover-bg, var(--border-color)); color: var(--btn-hover-fg, #fff); }
+.rp-tpl-mini:hover { background: var(--btn-hover-bg, var(--border-color)); color: var(--btn-hover-text, #fff); }
 .rp-tpl-mini:disabled { opacity: 0.3; cursor: default; }
 .rp-tpl-mini.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, #fff); }
 /* 显示中：主题主色实心（开）——文字写的是当前状态，颜色也对应状态 */
@@ -463,7 +463,7 @@ function removeLine(id, index) {
   background: var(--bg-secondary); border-color: var(--border-color); color: var(--text-secondary);
   font-weight: 600; box-shadow: none;
 }
-.rp-tpl-mini.rp-tpl-hide.off:hover { background: var(--btn-hover-bg, var(--border-color)); color: var(--btn-hover-fg, #fff); }
+.rp-tpl-mini.rp-tpl-hide.off:hover { background: var(--btn-hover-bg, var(--border-color)); color: var(--btn-hover-text, #fff); }
 .rp-tpl-mini.is-del:hover { background: #d00; border-color: #d00; color: #fff; }
 .rp-tpl-lines { margin: 4px 0 0 8px; }
 .rp-tpl-sub-title {

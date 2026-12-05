@@ -22,7 +22,7 @@ test('价格表画布带个人标签，且随导出一起带出', () => {
   assert.equal(/pr-sign[^>]*rp-no-export/.test(page), false, '署名不能被排除在导出之外')
   // 两套外观都有配色（原版灰字 + 终末地等宽小字）
   assert.match(page, /\.pr-sign\s*\{[\s\S]{0,200}justify-content: flex-end/, '署名右对齐')
-  assert.match(page, /\.pr-sign\.pr-sign-ef \.pr-sign-name\s*\{[\s\S]{0,160}font-family: var\(--font-mono\)/, '终末地用等宽小字')
+  assert.match(page, /\.pr-sign\.pr-sign-ef \.pr-sign-name\s*\{[\s\S]{0,200}font-family: var\(--pr-font-mono, var\(--font-mono\)\)/, '终末地用等宽小字（走画布字体变量，皮肤可以改）')
 })
 
 test('设置页显示同一个个人标签', () => {

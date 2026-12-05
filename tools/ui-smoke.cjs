@@ -525,6 +525,50 @@ async function main() {
   await clickText('.pv-chip', '航天档案式'); await sleep(800); await shot('13-prices-archive')
   await clickText('.pv-chip', '工业终端式'); await sleep(800); await shot('14-prices-terminal')
 
+  // ── 价格一览的皮肤包：内置项固定、导入的皮肤才可删、能导出与下载示例 ──
+  const skinBtn = await js(`(() => {
+    const b = [...document.querySelectorAll('.rc-global-btn')].find(x => (x.textContent || '').trim().startsWith('皮肤'))
+    if (b) b.click()
+    return !!b
+  })()`)
+  await sleep(500)
+  const pricePanel = await js(`(() => {
+    const pop = document.querySelector('.modal-mask .pr-skin-popup')
+    if (!pop) return { open: false }
+    const items = [...pop.querySelectorAll('.pr-skin-item')]
+    const texts = [...pop.querySelectorAll('button')].map(b => b.textContent || '')
+    return {
+      open: true,
+      labels: items.map(i => (i.querySelector('.pr-skin-name') || {}).textContent || ''),
+      dels: pop.querySelectorAll('.pr-skin-del').length,
+      hasExample: texts.some(t => t.includes('下载示例')),
+      hasImport: texts.some(t => t.includes('导入皮肤')),
+      hasExport: texts.some(t => t.includes('导出外观')),
+    }
+  })()`)
+  check('价格一览有外观包面板，内置原版 / 终末地固定保留',
+    skinBtn && pricePanel.open && pricePanel.labels.includes('原版') && pricePanel.labels.includes('终末地风格') && pricePanel.dels === 0,
+    pricePanel)
+  check('价格一览的皮肤面板有导入 / 导出 / 下载示例', pricePanel.hasImport && pricePanel.hasExport && pricePanel.hasExample, pricePanel)
+
+  await js(`(() => {
+    const item = [...document.querySelectorAll('.pr-skin-popup .pr-skin-item')].find(i => (i.textContent || '').includes('终末地风格'))
+    if (item) item.click()
+    return !!item
+  })()`)
+  await sleep(500)
+  const efSkeleton = await js(`!!document.querySelector('.pr-wrap.pr-ef')`)
+  // 还原成原版，别给后面的断言留状态
+  await js(`(() => {
+    const item = [...document.querySelectorAll('.pr-skin-popup .pr-skin-item')].find(i => (i.querySelector('.pr-skin-name') || {}).textContent === '原版')
+    if (item) item.click()
+    const m = document.querySelector('.modal-mask')
+    if (m) m.click()
+    return true
+  })()`)
+  await sleep(400)
+  check('价格一览切到终末地会挂上卡片骨架', efSkeleton)
+
   // 每日返图：预设 + 画布外工作区（本轮新能力）
   await clickByTitle('代肝日报')
 

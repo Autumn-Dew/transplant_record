@@ -193,7 +193,8 @@ export function buildSkinExample() {
       '--rt-btn-on-fg': '激活按钮文字色',
     },
     __安全边界: [
-      '可以改：颜色、边框、圆角、字体、字重、字距、背景、伪元素装饰（不占布局的）。',
+      '可以改：颜色、边框、字体、字重、字距、背景、伪元素装饰（不占布局的）。',
+      '圆角改不了：项目有一条全局契约（html body #app * { border-radius: 0 !important }），全站一律直角。',
       '不要改：宽高 / padding / margin / font-size —— 画布要按固定尺寸导出图片，改尺寸会撑破分页。',
       '不要用：position: fixed、position: sticky、transform: scale、zoom —— 导出时会错位。',
       '伪元素：写 :scope::before / :scope::after（= 画布上）最安全，注入时系统会把背景皮肤的伪元素压到 z-index: 0；',
@@ -307,13 +308,14 @@ export function parseSkinPackage(raw) {
  * `.rp-theme-x .rp-card` 还低，导入的皮肤会被默认样式盖掉，看着像没生效。
  * 这里改成手写前缀，优先级与内置主题持平，靠后插入取胜。
  */
-export function scopeSkinCss(css, scopeClass) {
+export function scopeSkinCss(css, scopeClass, repeat = 2) {
   const text = String(css || '').trim()
   if (!text) return ''
-  // 双类提升特异性：内置变量定义在 `.rp-wrap` 上（单类 0,1,0），
+  // 重复类名提升特异性：内置变量定义在 `.rp-wrap` 上（单类 0,1,0），
   // 皮肤必须压过它才生效，而 `.x.x` 是 0,2,0，比内置主题的 `.rp-theme-y .z` 也高一级。
+  // 价格画布那边终末地变量写在 `.pr-wrap.pr-ef`（同样是 0,2,0），所以那边传 repeat=3。
   // 用重复类名而不是 !important —— 皮肤作者不需要关心优先级。
-  const prefix = '.' + scopeClass + '.' + scopeClass
+  const prefix = new Array(Math.max(1, repeat)).fill('.' + scopeClass).join('')
   // 只有属性、没有选择器：直接包一层
   if (text.indexOf('{') < 0) return prefix + ' { ' + text + ' }'
   return prefixRules(text, prefix)

@@ -129,6 +129,7 @@ export const HOVER_SELECTOR = [
   '.rc-theme-item',
   '.rc-theme-mode',
   '.color-swatch',
+  '.pr-skin-item',
 ].join(',')
 
 let hoverBound = false

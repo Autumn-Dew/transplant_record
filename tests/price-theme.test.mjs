@@ -33,14 +33,18 @@ test('原版是默认：未设置 / 未知值都回落到 classic', () => {
   assert.equal(/writeJSON\(KEYS\.PRICE_THEME/.test(page), false, '组件不得直接写存储键')
 })
 
-test('工具栏提供两套外观入口，点击即切换并持久化', () => {
+test('外观入口收进「皮肤」面板：内置两套 + 导入的皮肤都在里面', () => {
   const page = read(PAGE)
-  assert.match(page, /@click="setTheme\('classic'\)"/, '原版入口')
-  assert.match(page, /@click="setTheme\('endfield'\)"/, '终末地入口')
-  assert.match(page, /:class="\{ active: !isEf \}"/, '原版高亮')
-  assert.match(page, /:class="\{ active: isEf \}"/, '终末地高亮')
+  // 工具栏只留一个「皮肤」按钮；原版 / 终末地不再各占一个快捷按钮
+  assert.match(page, /@click="openSkinPanel"/, '皮肤入口')
+  assert.equal(page.includes('原版价格表'), false, '旧的「原版」快捷按钮已移除')
+  assert.match(page, /@click="setTheme\(o\.id\)"/, '面板里点一项即切换')
   assert.match(page, /priceTheme\.value = writePriceTheme\(id\)/, '切换即写入独立键（经 data/price-theme.js）')
-  assert.match(page, /:class="\{ 'pr-ef': isEf \}"/, '画布按外观挂类名')
+  assert.match(page, /:class="canvasSkinClasses"/, '画布按骨架 + 皮肤挂类名')
+  // 面板里的候选：内置原版 + 内置终末地（来自内置皮肤包）+ 导入的皮肤
+  assert.match(page, /id: 'classic', label: '原版'/, '原版仍在列表里')
+  assert.match(page, /BUILTIN_PRICE_SKINS/, '终末地来自内置皮肤包')
+  assert.match(page, /v-if="!o\.builtin"/, '只有导入的皮肤才有删除按钮')
 })
 
 test('终末地风格改的是画布内的布局 / 排版 / 元素', () => {
@@ -60,23 +64,28 @@ test('终末地风格改的是画布内的布局 / 排版 / 元素', () => {
   assert.match(page, /\.pr-ef \.pr-ef-pr\s*\{[\s\S]{0,200}tabular-nums/, '价格用等宽数字')
   // 装饰：三色条 / 眉标 / 条码 / 斜线纹 / 卡片角块与刻度
   assert.match(page, /\.pr-wrap\.pr-ef::before\s*\{[\s\S]{0,240}height:\s*3px/, '顶边三色条')
-  assert.match(page, /\.pr-wrap\.pr-ef::after\s*\{[\s\S]{0,240}PRICE LIST/, '`//` 眉标')
+  // 眉标的文案搬进变量了（皮肤可以改写，见 --pr-deco-head）
+  assert.match(page, /\.pr-wrap\.pr-ef::after\s*\{[\s\S]{0,240}content:\s*var\(--pr-deco-head\)/, '`//` 眉标走变量')
+  assert.match(page, /--pr-deco-head:\s*'\/\/ PRICE LIST/, '默认眉标文案仍在（写在变量默认值里）')
   assert.match(page, /\.pr-ef \.pr-content::before\s*\{[\s\S]{0,260}repeating-linear-gradient/, '右缘条码')
   assert.match(page, /\.pr-ef \.pr-content::after\s*\{[\s\S]{0,260}repeating-linear-gradient/, '右下斜线纹')
-  assert.match(page, /\.pr-ef \.pr-ef-card::before\s*\{[\s\S]{0,200}background:\s*#b8ff3d/, '卡片右上角块')
+  assert.match(page, /\.pr-ef \.pr-ef-card::before\s*\{[\s\S]{0,200}background:\s*var\(--pr-lime\)/, '卡片右上角块')
   assert.match(page, /\.pr-ef \.pr-ef-card::after\s*\{[\s\S]{0,260}repeating-linear-gradient/, '卡片右下刻度')
-  assert.match(page, /\.pr-ef \.pr-ef-card-head::after\s*\{[\s\S]{0,200}background:\s*#b8ff3d/, '卡片头 lime 刻度')
+  assert.match(page, /\.pr-ef \.pr-ef-card-head::after\s*\{[\s\S]{0,200}background:\s*var\(--pr-lime\)/, '卡片头 lime 刻度')
   // 布局：竖版价目单，上留白给三色条与眉标让位
-  assert.match(page, /\.pr-wrap\.pr-ef\s*\{[\s\S]{0,160}max-width:\s*1080px/, '画布宽度（1080，两列卡片更舒展）')
-  assert.match(page, /\.pr-wrap\.pr-ef\s*\{[\s\S]{0,200}padding:\s*50px/, '上留白给三色条与眉标')
+  // （块里先是颜色 / 字体变量，所以整块取出来再断言，不用字符窗口）
+  const efBlock = (page.match(/\.pr-wrap\.pr-ef\s*\{([\s\S]*?)\}/) || [])[1] || ''
+  assert.match(efBlock, /max-width:\s*1080px/, '画布宽度（1080，两列卡片更舒展）')
+  assert.match(efBlock, /padding:\s*50px/, '上留白给三色条与眉标')
 })
 
 test('导出底色跟随外观，且不使用导出不支持的 CSS', () => {
   const page = read(PAGE)
+  // 底色现在取画布上的 --pr-canvas：内置两套和导入的皮肤换底色，导出都跟着走
   assert.match(
     page,
-    /backgroundColor:\s*isEf\.value \? '#f4f4f2' : '#ffffff'/,
-    '导出兜底底色跟随外观',
+    /backgroundColor:\s*getComputedStyle\(wrapRef\.value\)\.getPropertyValue\('--pr-canvas'\)/,
+    '导出兜底底色取画布变量',
   )
   const style = page.slice(page.indexOf('.pr-wrap.pr-ef'))
   assert.equal(/clip-path\s*:/.test(style), false, '终末地风格不得使用 clip-path（html2canvas 不可靠）')
@@ -139,22 +148,18 @@ test('备注列占最大比例，且列宽按固定值对齐', () => {  const pa
 
 test('装饰不用多层 background-image 定位实心色块（导出会整层铺满变黑）', () => {
   const page = read(PAGE)
-  // 去掉注释再断言：注释里解释了这个坑，会把「实心渐变」字样带进来
+  // 去掉注释再断言：注释里解释了这个坑，会把「实心渐变」字样带进来。
+  // 色值已经变量化，所以按「渐变端点写成 0 100%」这个形状来判断，不依赖具体颜色。
   const style = page.slice(page.indexOf('.pr-wrap.pr-ef')).replace(/\/\*[\s\S]*?\*\//g, '')
   assert.equal(
-    /linear-gradient\(90deg,\s*#161616 0 100%\)/.test(style),
+    /linear-gradient\(90deg,\s*[^,()]+ 0 100%\)/.test(style),
     false,
     '不得用实心渐变层做定位色块：html2canvas 忽略 background-size，会铺满画布',
-  )
-  assert.equal(
-    /linear-gradient\(90deg,\s*#b8ff3d 0 100%\)/.test(style),
-    false,
-    'lime 角块同样不能用背景层',
   )
   // 定位色块改由真实元素承担（绝对定位，不占布局）
   assert.match(page, /<div class="pr-ef-deco" v-if="isEf" aria-hidden="true">/, '画布装饰层')
   assert.match(page, /<i class="pr-ef-card-deco" aria-hidden="true"><\/i>/, '卡片装饰层')
-  assert.match(page, /\.pr-ef \.pr-ef-corner-lime\s*\{[\s\S]{0,160}background:\s*#b8ff3d/, '角块用元素 + 纯色')
+  assert.match(page, /\.pr-ef \.pr-ef-corner-lime\s*\{[\s\S]{0,160}background:\s*var\(--pr-lime\)/, '角块用元素 + 纯色')
   // 保留的 background-image 只能是平铺纹理（画布底纹块）
   const canvasBlocks = [...style.matchAll(/\.pr-wrap\.pr-ef\s*\{([\s\S]*?)\}/g)].map(m => m[1])
   const canvasBg = canvasBlocks.find(b => b.includes('background-image'))
