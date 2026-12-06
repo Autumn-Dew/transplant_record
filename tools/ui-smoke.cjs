@@ -29,7 +29,8 @@ const SEED = `(() => {
     { id:'endfield', name:'终末地', short:'EF', order:1, enabled:true, archived:false, services:[
       { id:'ef1', name:'普托', price:30, unit:'月', note:'日常托管', enabled:true, order:1 },
       { id:'ef2', name:'当前版本全托', price:150, unit:'月', note:'', enabled:true, order:2 },
-      { id:'ef3', name:'基建毕业', price:0, unit:'', note:'不含矿点', enabled:true, order:3 } ] },
+      { id:'ef3', name:'基建毕业', price:0, unit:'', note:'不含矿点', enabled:true, order:3 },
+      { id:'ef4', name:'已停用项目', price:10, unit:'', note:'', enabled:false, order:4 } ] },
     { id:'ak', name:'明日方舟', short:'AK', order:2, enabled:true, archived:false, services:[
       { id:'ak1', name:'普托', price:30, unit:'月', note:'理智清理+基建收菜', enabled:true, order:1 },
       { id:'ak2', name:'精托', price:90, unit:'月', note:'', enabled:true, order:2 },
@@ -66,7 +67,8 @@ const SEED = `(() => {
     { name:'托管', mode:'preset', items:[
       { key:1, name:'普托', price:30, unit:'月', note:'理智清理+基建收菜+日常+周常+剿灭' },
       { key:2, name:'精托', price:90, unit:'月', note:'含 SideStory 活动' },
-      { key:3, name:'全托', price:150, unit:'月', note:'含所有限时活动与干员养成' } ] },
+      { key:3, name:'全托', price:150, unit:'月', note:'含所有限时活动与干员养成' },
+      { key:11, name:'隐藏项目', price:20, unit:'', note:'', hidden:true } ] },
     { name:'主线推图', mode:'preset', items:[
       { key:4, name:'0-2章', price:15, unit:'章', note:'含突袭' },
       { key:5, name:'3章全包', price:25, unit:'章', note:'含突袭与隐藏' },
@@ -75,6 +77,12 @@ const SEED = `(() => {
     { name:'基建', mode:'preset', items:[
       { key:8, name:'基建毕业（不含矿点）', price:60, unit:'', note:'' },
       { key:9, name:'四号谷地基建套餐', price:120, unit:'', note:'' } ] },
+    // 价格表里有这一条，但游戏目录（tr-games）里同名服务是停用的 → 不该进价目段
+    { name:'已停用分类', mode:'preset', items:[
+      { key:10, name:'已停用项目', price:10, unit:'', note:'' } ] },
+    // 数据管理里隐藏的整类 → 价格一览会跳过，话术速查也不能出现
+    { name:'隐藏分类', hidden:true, mode:'preset', items:[
+      { key:12, name:'隐藏分类里的项', price:5, unit:'', note:'' } ] },
   ]
   localStorage.setItem('tr-prices', JSON.stringify({ __version:2, endfield:{categories:cats}, ak:{categories:cats} }))
   localStorage.setItem('tr-shop-info', JSON.stringify([
@@ -88,6 +96,14 @@ const SEED = `(() => {
   // 汇报外观：主题与背景都回到默认，保证断言起点确定
   localStorage.removeItem('tr-report-theme')
   localStorage.removeItem('tr-report-bg')
+  // 话术速查：种一份模板（用 {} 变量），保证「模板 → 预览」的断言起点确定
+  localStorage.removeItem('tr-script-link')
+  localStorage.removeItem('tr-script-contact')
+  localStorage.setItem('tr-script-template', JSON.stringify(
+    '{service}{price}r，板板好这里{sign}～可接{games}\\n\\n{price_list}\\n\\n—— {sign}'))
+  localStorage.setItem('tr-script-buttons', JSON.stringify([
+    { id: 'b1', title: '开场', body: '，板板好这里{sign}～可接{games}' },
+  ]))
   return 'seeded'
 })()`
 
@@ -459,13 +475,260 @@ async function main() {
 
   for (const [label, name] of [
     ['蓝图记录', '05-blueprints'], ['代肝记录', '06-diary'],
-    ['新增记录', '07-add'], ['价格一览', '08-prices'], ['代肝日报', '09-report'],
+    ['新增记录', '07-add'], ['价格一览', '08-prices'], ['话术速查', '08b-scripts'], ['代肝日报', '09-report'],
     ['数据管理', '10-admin'], ['设置', '11-settings'],
   ]) {
     await clickByTitle(label)
     check(`${label} 页面已渲染`, await js(`!document.querySelector('.rc-player-content').textContent.includes('undefined')`))
     await shot(name)
   }
+
+  // ── 话术速查：左栏项目 + 右栏「模板 / 预览」两个框 ──
+  await clickByTitle('话术速查')
+  await sleep(500)
+  const scriptPage = await js(`(() => ({
+    projects: document.querySelectorAll('.sc-proj-btn').length,
+    gameBtns: document.querySelectorAll('.sc-game-btn').length,
+    cats: document.querySelectorAll('.sc-cat-row').length,
+    offs: document.querySelectorAll('.sc-proj-btn.is-off').length,
+    hasTpl: !!document.querySelector('.sc-main .sc-textarea'),
+    hasPreview: !!document.querySelector('.sc-main .sc-preview'),
+    preview: (document.querySelector('.sc-preview') || {}).textContent || '',
+  }))()`)
+  check('话术速查：左栏游戏按钮 + 按类别分行，右栏模板与预览都在',
+    scriptPage.projects >= 4 && scriptPage.gameBtns >= 2 && scriptPage.cats > 0
+    && scriptPage.hasTpl && scriptPage.hasPreview, scriptPage)
+  check('数据管理里停用的项目也要列出来（弱化显示，不是消失）', scriptPage.offs > 0, scriptPage)
+  check('预览已把模板里的变量填上（含价目段与署名）',
+    scriptPage.preview.includes('【') && scriptPage.preview.includes('◆') && scriptPage.preview.includes('——'),
+    { preview: scriptPage.preview.slice(0, 70) })
+
+  // 按钮自适应宽度（不是一行一个），且按类别分行
+  const scriptLayout = await js(`(() => {
+    const body = document.querySelector('.sc-side-body')
+    const bodyW = body ? body.getBoundingClientRect().width : 0
+    const btns = [...document.querySelectorAll('.sc-proj-btn')]
+    return {
+      catRows: document.querySelectorAll('.sc-cat-row').length,
+      total: btns.length,
+      noneFullWidth: btns.every(b => b.getBoundingClientRect().width < bodyW * 0.9),
+    }
+  })()`)
+  check('项目按钮自适应宽度、按类别分行',
+    scriptLayout.catRows > 0 && scriptLayout.total > 0 && scriptLayout.noneFullWidth, scriptLayout)
+
+  // 左右两栏底部对齐
+  const twoCols = await js(`(() => {
+    const s = document.querySelector('.sc-side')
+    const m = document.querySelector('.sc-main')
+    if (!s || !m) return null
+    const a = s.getBoundingClientRect()
+    const b = m.getBoundingClientRect()
+    return { sideBottom: Math.round(a.bottom), mainBottom: Math.round(b.bottom), sideTop: Math.round(a.top), mainTop: Math.round(b.top) }
+  })()`)
+  check('左右两栏底部在一条线上',
+    twoCols && Math.abs(twoCols.sideBottom - twoCols.mainBottom) <= 2, twoCols)
+  check('左右两栏高度完全相同（固定 100vh − 160px）',
+    twoCols && Math.abs((twoCols.sideBottom - twoCols.sideTop) - (twoCols.mainBottom - twoCols.mainTop)) <= 2,
+    twoCols && { sideH: twoCols.sideBottom - twoCols.sideTop, mainH: twoCols.mainBottom - twoCols.mainTop })
+
+  // 点另一个项目 → 预览跟着变
+  const previewBefore = scriptPage.preview
+  await js(`(() => {
+    const btns = [...document.querySelectorAll('.sc-proj-btn')]
+    const b = btns[1] || btns[0]
+    if (b) b.click()
+    return !!b
+  })()`)
+  await sleep(400)
+  const previewAfter = await js(`(document.querySelector('.sc-preview') || {}).textContent || ''`)
+  check('点项目后预览跟着变', previewAfter !== previewBefore, { before: previewBefore.slice(0, 40), after: previewAfter.slice(0, 40) })
+
+  // 快捷按钮：点一下插进模板，之后点项目预览仍会跟着变
+  const btnCount = await js(`document.querySelectorAll('.sc-qbtn:not(.is-add)').length`)
+  check('快捷按钮已渲染', btnCount >= 1, { btnCount })
+  await js(`(() => { const b = document.querySelector('.sc-qbtn:not(.is-add)'); if (b) b.click(); return !!b })()`)
+  await sleep(350)
+  const tplAfterBtn = await js(`document.querySelector('.sc-main .sc-textarea').value || ''`)
+  check('点快捷按钮会把文本插进模板，且变量原样保留',
+    tplAfterBtn.includes('{sign}') && tplAfterBtn.length > 0, { tplAfterBtn: tplAfterBtn.slice(0, 70) })
+  const previewBeforeBtn = await js(`(document.querySelector('.sc-preview') || {}).textContent || ''`)
+  await js(`(() => { const btns = [...document.querySelectorAll('.sc-proj-btn')]; const b = btns[2] || btns[0]; if (b) b.click(); return !!b })()`)
+  await sleep(400)
+  const previewAfterBtn = await js(`(document.querySelector('.sc-preview') || {}).textContent || ''`)
+  check('插入快捷按钮后再点项目，预览仍会变（变量没被写死）',
+    previewAfterBtn !== previewBeforeBtn, { before: previewBeforeBtn.slice(0, 40), after: previewAfterBtn.slice(0, 40) })
+
+  // 按钮管理：列表里有编辑 / 删除，下方能新建或编辑
+  await js(`(() => { const b = document.querySelector('.sc-qbtn.is-add'); if (b) b.click(); return !!b })()`)
+  await sleep(450)
+  const btnManager = await js(`(() => {
+    const pop = document.querySelector('.sc-btn-popup')
+    if (!pop) return { open: false }
+    const title = ((pop.querySelector('h4') || {}).textContent || '').trim()
+    const items = [...pop.querySelectorAll('.sc-btn-manage-item')]
+    const rowButtons = items.map(it => [...it.querySelectorAll('button')].map(x => (x.textContent || '').trim()))
+    const cells = [...pop.querySelectorAll('.sc-var-cell')]
+    return {
+      open: true,
+      title,
+      items: items.length,
+      rowButtons,
+      cells: cells.length,
+      allHaveLabel: cells.every(c => ((c.querySelector('.sc-var-label') || {}).textContent || '').trim()),
+    }
+  })()`)
+  check('按钮管理窗口打开，标题是「按钮管理」', btnManager.open && btnManager.title === '按钮管理', btnManager)
+  check('按钮管理：每个按钮一行，带「编辑」「删除」',
+    btnManager.items >= 1 && btnManager.rowButtons.every(b => b.includes('编辑') && b.includes('删除')), btnManager)
+  check('按钮管理窗口里每个变量都带说明',
+    btnManager.cells >= 12 && btnManager.allHaveLabel, btnManager)
+  const btnActions = await js(`(() => {
+    const acts = document.querySelector('.sc-btn-popup .edit-actions')
+    if (!acts) return null
+    const btns = [...acts.querySelectorAll('button')]
+    return {
+      count: btns.length,
+      sameRow: new Set(btns.map(b => Math.round(b.getBoundingClientRect().top))).size === 1,
+    }
+  })()`)
+  check('按钮管理窗口：关闭 / 新建 排成一行', btnActions && btnActions.count === 2 && btnActions.sameRow, btnActions)
+  const btnLabelAbove = await js(`(() => {
+    const f = document.querySelector('.sc-btn-popup .sc-field')
+    if (!f) return null
+    const l = f.querySelector('label')
+    const i = f.querySelector('input')
+    return l && i ? Math.round(l.getBoundingClientRect().bottom) <= Math.round(i.getBoundingClientRect().top) + 1 : null
+  })()`)
+  check('按钮管理窗口的字段标题在输入框上面', btnLabelAbove === true, { btnLabelAbove })
+  // 点一个变量 → 插进按钮文本
+  await js(`(() => { const c = document.querySelector('.sc-btn-popup .sc-var-cell'); if (c) c.click(); return !!c })()`)
+  await sleep(300)
+  const btnBody = await js(`(document.querySelector('.sc-btn-popup .sc-btn-textarea') || {}).value || ''`)
+  check('点变量会插进按钮文本', /\{\w+\}/.test(btnBody), { btnBody })
+  // 点列表里的「编辑」→ 表单载入该按钮
+  const editTitle = await js(`(() => {
+    const it = document.querySelector('.sc-btn-manage-item')
+    if (!it) return null
+    const edit = [...it.querySelectorAll('button')].find(x => (x.textContent || '').trim() === '编辑')
+    if (edit) edit.click()
+    return (it.querySelector('.sc-manage-name') || {}).textContent || ''
+  })()`)
+  await sleep(350)
+  const formTitle = await js(`(document.querySelector('.sc-btn-popup .sc-field .sc-input') || {}).value || ''`)
+  check('点「编辑」会把按钮载入表单',
+    !!editTitle && formTitle.trim() === editTitle.trim(), { editTitle, formTitle })
+
+  // 重新打开管理窗口（回到「新建」状态），新建一个按钮
+  await js(`(() => {
+    const masks = [...document.querySelectorAll('.modal-mask')]
+    const last = masks[masks.length - 1]
+    if (last) last.click()
+    return true
+  })()`)
+  await sleep(300)
+  await js(`(() => { const b = document.querySelector('.sc-qbtn.is-add'); if (b) b.click(); return !!b })()`)
+  await sleep(400)
+  await js(`(() => {
+    const pop = document.querySelector('.sc-btn-popup')
+    const setVal = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })) }
+    setVal(pop.querySelector('.sc-field .sc-input'), '冒烟按钮')
+    setVal(pop.querySelector('.sc-btn-textarea'), '自己写的文本{sign}')
+    return true
+  })()`)
+  await sleep(350)
+  const saveLabel = await js(`(() => {
+    const pop = document.querySelector('.sc-btn-popup')
+    const save = [...pop.querySelectorAll('.edit-actions button')].find(x => (x.textContent || '').includes('新建'))
+    if (save) save.click()
+    return save ? (save.textContent || '').trim() : null
+  })()`)
+  await sleep(500)
+  const afterSave = await js(`(() => {
+    const pop = document.querySelector('.sc-btn-popup')
+    if (!pop) return { open: false }
+    const titles = [...pop.querySelectorAll('.sc-manage-name')].map(x => (x.textContent || '').trim())
+    return { open: true, titles }
+  })()`)
+  check('在按钮管理里新建后列表变长，包含新按钮',
+    afterSave.open && afterSave.titles.includes('冒烟按钮'), { saveLabel, ...afterSave })
+  // 删除刚建的按钮 → 列表里消失
+  await js(`(() => {
+    const items = [...document.querySelectorAll('.sc-btn-manage-item')]
+    const it = items.find(x => ((x.querySelector('.sc-manage-name') || {}).textContent || '').trim() === '冒烟按钮')
+    if (!it) return null
+    const del = [...it.querySelectorAll('button')].find(x => (x.textContent || '').trim() === '删除')
+    if (del) del.click()
+    return true
+  })()`)
+  await sleep(450)
+  const afterDelete = await js(`(() => {
+    const pop = document.querySelector('.sc-btn-popup')
+    return pop ? [...pop.querySelectorAll('.sc-manage-name')].map(x => (x.textContent || '').trim()) : []
+  })()`)
+  check('在按钮管理里删除后按钮消失', !afterDelete.includes('冒烟按钮'), { afterDelete })
+  await js(`(() => {
+    const masks = [...document.querySelectorAll('.modal-mask')]
+    const last = masks[masks.length - 1]
+    if (last) last.click()
+    return true
+  })()`)
+  await sleep(250)
+
+  // 停用（enabled:false）的项目：按钮区照旧淡显，但不进文案的价目段
+  const offBtn = await js(`document.querySelectorAll('.sc-proj-btn.is-off').length`)
+  check('停用项目在按钮区仍可见（淡显）', offBtn >= 1, { offBtn })
+  const priceText = await js(`(() => {
+    const t = (document.querySelector('.sc-preview') || {}).textContent || ''
+    const i = t.indexOf('【')
+    return i >= 0 ? t.slice(i) : t
+  })()`)
+  check('停用项目不进文案的价目段', !!priceText && !priceText.includes('已停用项目'),
+    { priceText: (priceText || '').slice(0, 140) })
+
+  // 隐藏（数据管理里 hidden:true）的分类 / 项目：和价格一览一样，展示与文案都跳过
+  const hiddenProbe = await js(`(() => {
+    const btns = [...document.querySelectorAll('.sc-proj-btn')].map(b => (b.textContent || '').trim())
+    const t = (document.querySelector('.sc-preview') || {}).textContent || ''
+    const i = t.indexOf('【')
+    const pricePart = i >= 0 ? t.slice(i) : t
+    return {
+      inButtons: btns.some(x => x.includes('隐藏项目') || x.includes('隐藏分类里的项')),
+      inText: pricePart.includes('隐藏项目') || pricePart.includes('隐藏分类里的项'),
+      pricePart: pricePart.slice(0, 140),
+    }
+  })()`)
+  check('隐藏项目 / 隐藏分类不出现在按钮区', hiddenProbe.inButtons === false, hiddenProbe)
+  check('隐藏项目 / 隐藏分类不进文案的价目段', hiddenProbe.inText === false, hiddenProbe)
+
+  // 设置抽屉：只剩信誉链接 + QQ / 微信
+  await js(`(() => { const b = [...document.querySelectorAll('.sc-head-tools .sc-btn-sm')].find(x => (x.textContent || '').includes('设置')); if (b) b.click(); return !!b })()`)
+  await sleep(450)
+  const scriptDrawer = await js(`(() => ({
+    open: !!document.querySelector('.sc-drawer'),
+    hasLink: !!document.querySelector('.sc-drawer .sc-link-inp'),
+    inputs: document.querySelectorAll('.sc-drawer .sc-input').length,
+    sections: [...document.querySelectorAll('.sc-drawer .detail-section')].map(x => x.textContent.trim()),
+  }))()`)
+  check('设置抽屉只剩信誉链接与 QQ / 微信',
+    scriptDrawer.open && scriptDrawer.hasLink && scriptDrawer.inputs === 2
+    && scriptDrawer.sections.length === 1 && scriptDrawer.sections[0].includes('基础信息'), scriptDrawer)
+  const drawerLabelAbove = await js(`(() => {
+    const f = document.querySelector('.sc-drawer .sc-field')
+    if (!f) return null
+    const l = f.querySelector('label')
+    const i = f.querySelector('input')
+    return l && i ? Math.round(l.getBoundingClientRect().bottom) <= Math.round(i.getBoundingClientRect().top) + 1 : null
+  })()`)
+  check('设置抽屉的字段标题在输入框上面', drawerLabelAbove === true, { drawerLabelAbove })
+  await js(`(() => { const m = document.querySelector('.modal-mask'); if (m) m.click(); return true })()`)
+  await sleep(300)
+
+  // 复制预览
+  await js(`(() => { const b = document.querySelector('.sc-copy'); if (b) b.click(); return !!b })()`)
+  await sleep(400)
+  const scriptNotice = await js(`(document.querySelector('.sc-notice') || {}).textContent || ''`)
+  check('点「复制」有反馈（已复制 / 复制失败）', /已复制|复制失败|预览是空的/.test(scriptNotice), scriptNotice)
 
   // 代肝记录 · 收入统计收在侧边抽屉里（概览 3 张卡 + 逐月表）
   await clickByTitle('代肝记录')

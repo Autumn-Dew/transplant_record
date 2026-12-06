@@ -3,6 +3,7 @@ const path = require('path')
 const fs = require('fs/promises')
 const fsSync = require('fs')
 const { createJsonPersistence } = require('./persistence.cjs')
+const { recoverDataFromOtherDirs } = require('./recovery.cjs')
 
 const DATA_DIR = path.join(app.getPath('userData'), 'data')
 const RECORDS_FILE = path.join(DATA_DIR, 'boosting-records.json')
@@ -230,6 +231,12 @@ ipcMain.handle('save-games', async (_e, data) => {
 })
 
 // ============================================================
+// 数据找回：v1.0.69 的 productName 被写坏成乱码（"代肝记录" → "浠ｈ倽璁板綍"），
+// Electron 的 userData 目录名跟着变了，旧数据留在原目录，看起来像"数据全没了"。
+// 具体规则见 electron/recovery.cjs（按修改时间取较新的一份，覆盖前留 .bak）。
+// ============================================================
+
+// ============================================================
 // 应用启动
 // ============================================================
 // 全局快捷键：显示 / 隐藏窗口（Alt+P）
@@ -245,7 +252,16 @@ function registerShortcuts() {
   console.warn('[boosting] 快捷键注册失败（可能已被占用）')
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // 先把可能落在其它 userData 目录里的旧数据补回来，再开窗
+  if (app.isPackaged || process.env.TR_ALLOW_RECOVER === '1') {
+    await recoverDataFromOtherDirs({
+      appData: app.getPath('appData'),
+      targetDir: app.getPath('userData'),
+      ensureDir: ensureDataDir,
+      log: (msg) => console.log(msg),
+    }).catch(err => console.warn('[recover] 跳过（不影响启动）:', err && err.message))
+  }
   createWindow()
   registerShortcuts()
 })

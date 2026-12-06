@@ -48,6 +48,11 @@ export const KEYS = {
   REPORT_ZONES: 'tr-report-zones',
   // 界面音效（点击 / 悬停）总开关，'false' 表示静音
   SOUND_ENABLED: 'tr-sound-enabled',
+  // 话术速查：模板（一个框）+ 快捷按钮 + 信誉链接 + 联系方式
+  SCRIPT_TEMPLATE: 'tr-script-template',
+  SCRIPT_BUTTONS: 'tr-script-buttons',
+  SCRIPT_LINK: 'tr-script-link',
+  SCRIPT_CONTACT: 'tr-script-contact',
 }
 
 export const SCHEMA_VERSION = 2

@@ -81,6 +81,7 @@ import PricePage from '@/views/PricePage.vue'
 import ReportPage from '@/views/ReportPage.vue'
 import AdminPage from '@/views/AdminPage.vue'
 import ResourceAtlasPage from '@/views/ResourceAtlasPage.vue'
+import ScriptPage from '@/views/ScriptPage.vue'
 import SettingsPage from '@/views/SettingsPage.vue'
 
 // 侧栏按钮只管「浅色 / 深色」；配色方案（族）在「设置 → 外观」里选。
@@ -118,6 +119,11 @@ const navItems = [
     iconPath: 'M12 1v22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6',
   },
   {
+    key: 'scripts',
+    label: '话术速查',
+    iconPath: 'M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2zM8 9h8M8 13h5',
+  },
+  {
     key: 'report',
     label: '代肝日报',
     iconPath: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2M9 12h6M9 16h4',
@@ -137,13 +143,13 @@ const navItems = [
 // ── 页面转场：按页面语义选择动效语法（列表 / 表单 / 文档 / 低频）──
 const pageComponents = {
   accounts: AccountPage, blueprints: BlueprintPage, diary: WorkDiary,
-  add: AddPage, prices: PricePage, admin: AdminPage, settings: SettingsPage,
+  add: AddPage, prices: PricePage, scripts: ScriptPage, admin: AdminPage, settings: SettingsPage,
   atlas: ResourceAtlasPage,
 }
 const currentPage = computed(() => pageComponents[activeTab.value] || null)
 const pageTransition = computed(() => {
   const k = activeTab.value
-  if (k === 'accounts') return 'mv-page-list'
+  if (k === 'accounts' || k === 'scripts') return 'mv-page-list'
   if (k === 'add') return 'mv-page-form'
   if (k === 'prices' || k === 'admin' || k === 'blueprints' || k === 'atlas') return 'mv-page-doc'
   return 'mv-page-quiet'
