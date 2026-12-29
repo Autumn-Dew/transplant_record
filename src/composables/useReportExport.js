@@ -16,6 +16,7 @@ import html2canvas from 'html2canvas'
 // repeating-linear-gradient / filter / calc 都能正确出图，
 // 而 html2canvas 会把含 repeating 渐变的整条 background-image 丢掉（背景细线丢失）。
 import { domToCanvas } from 'modern-screenshot'
+import { keepSingleLines } from '../utils/posterExport.js'
 import { copyPngBlob, downloadBlob, timestampName } from '../utils/clipboard.js'
 import { warn } from '../utils/devlog.js'
 
@@ -100,10 +101,7 @@ export function useReportExport({ wrapRef, noteRef, planRef, resources, dailyAll
 
     // 「日常」全部未完成/无 → 导出时不显示「周常」卡片与「托管」信息
     if (dailyAllUndone.value) {
-      for (const h of wrapRef.value.querySelectorAll('.rp-card-head')) {
-        const txt = h.textContent.replace(/\s+/g, '')
-        if (txt.startsWith('日常') || txt.startsWith('周常')) hide(h.closest('.rp-card'))
-      }
+      wrapRef.value.querySelectorAll('.rp-card[data-kind="daily"], .rp-card[data-kind="weekly"]').forEach(hide)
       hide(wrapRef.value.querySelector('.rp-meta'))
     }
 
@@ -126,6 +124,8 @@ export function useReportExport({ wrapRef, noteRef, planRef, resources, dailyAll
       if (!inp.value) { hide(inp); return }
       const span = document.createElement('span')
       span.textContent = inp.value
+      // 保留自定义输入框的字体、底纹、描边和阴影。
+      span.className = inp.className
       let extra = 'min-width:40px;'
       for (const [cls, width] of FIELD_WIDTHS) {
         if (inp.classList.contains(cls)) extra += width
@@ -193,7 +193,10 @@ export function useReportExport({ wrapRef, noteRef, planRef, resources, dailyAll
     if (!el.offsetWidth || !el.offsetHeight) throw new Error('画布尺寸为 0（日报页面可能未显示）')
     // 背景由画布自身 CSS 承担；backgroundColor 只作为边缘兜底
     try {
-      return await domToCanvas(el, { scale: 3, backgroundColor: backgroundBase() })
+      return await domToCanvas(el, {
+        scale: 3, backgroundColor: backgroundBase(),
+        onCloneNode: keepSingleLines(el, '.rp-card-head, .rp-title, .rp-task-label, .rp-meta span'),
+      })
     } catch (e) {
       // 极端情况下（字体/图片加载异常）回落到 html2canvas，至少能出图
       warn('report:render-ms', e)

@@ -7,11 +7,14 @@
 //     皮肤自己只改配色 / 字体 / 装饰，不重排结构 —— 导出（html2canvas）才可靠
 //   · CSS 的作用域由 scopeSkinCss 扫描加前缀（复用日报那份实现）
 //
-// 存储：tr-price-skins（数组，可多条）；当前选择仍存在 tr-price-theme
+// 存储：tr-price-skins 为共用皮肤库，tr-price-theme 按游戏 ID 保存当前选择
 // （classic / endfield / skin-<id>），与业务数据 tr-prices 完全无关。
 // ═══════════════════════════════════════════════════════════════════
 
 import { readJSON, writeJSON } from './storage.js'
+import { normalizeLook } from '../domain/canvas-appearance.js'
+import { agentExample } from './skin-agent-guide.js'
+import { posterBackground, posterGuide } from './poster-art.js'
 import { scopeSkinCss } from './report-skins.js'
 
 const PRICE_SKIN_KEY = 'tr-price-skins'
@@ -98,12 +101,11 @@ export const PRICE_SKIN_GUIDE = {
   },
   limits: [
     '可以改：颜色、字体、字重、字距、边框、背景、伪元素装饰（不占布局的）。',
-    '圆角改不了：项目有一条全局契约（html body #app * { border-radius: 0 !important }），全站一律直角。',
-    '不要改：宽高 / padding / margin / font-size —— 画布按固定尺寸导出。',
+    '圆角和字号由自定义面板的部件样式设置，字号过大会使长文字换行。',
+    '不要改：宽高 / padding / margin —— 画布按固定尺寸导出。',
     '不要用：position: fixed / sticky、display: grid、clip-path —— html2canvas 导出会错位或丢内容。',
-    '正文不会被背景盖住（软保护）：.pr-content 的层级默认高于背景层与伪元素；',
-    '        这是默认值而不是 !important —— 确实要把背景压到正文上，自己写 z-index 也能做到。',
-    '骨架由 theme.base 决定（classic 表格 / endfield 卡片），皮肤只负责配色，不重排结构。',
+    '保持 .pr-content 高于背景层与画布伪元素。仅在文字后方和卡片外露区域展示全幅装饰。',
+    '骨架由 theme.base 决定（classic 表格 / endfield 卡片），皮肤可以改外观，不能重排结构。',
   ],
 }
 
@@ -112,147 +114,108 @@ export const PRICE_SKIN_GUIDE = {
  * 做了不会报错，但导出或可读性会打折。放在示例的 __软限制 里给作者看。
  */
 export const PRICE_SKIN_SOFT_LIMITS = [
-  '正文默认压在背景之上（.pr-content 层级更高）。这是默认值、不是 !important —— 你要把背景盖到正文上也能做到，但导出后表格会看不清，不建议。',
+  '画布图层越丰富，越要检查 .pr-content 的透明区域和卡片实底，避免文字局部对比不足。',
   '价格列 .pr-ef-pr 是固定 84px、名称列宽度由 JS 量出来后写进 --pr-ef-nm-w：别给这两列写死宽度，会挤掉说明列。',
   '导出的 PNG 底色取 --pr-canvas：不建议设成透明，否则导出的图背景是空的。',
   '皮肤规则的特异性已经比内置高一档（三连类），一般不用写 !important；写了会让用户之后切主题更难覆盖。',
   '--pr-deco-head / --pr-deco-tag 必须保持「带引号的字符串」，写错会退化成空字符串，那行装饰文字直接消失。',
-  '圆角被全局契约锁成直角（html body #app * { border-radius: 0 !important }），写圆角不生效。',
+  '建议通过 theme.appearance 设置圆角，普通 CSS 圆角会被全局直角样式覆盖。',
   '骨架（表格 / 卡片）由 theme.base 决定，不要试图用 CSS 把表格改成卡片：导出走 html2canvas，重排结构很容易错位。',
 ]
 
-/**
- * 「下载示例」用的完整示例包：**整个画布能改的地方都示范一遍**。
- * 它不进内置列表（内置的只有终末地那套），纯粹是一份可改可跑的模板。
- */
-export function buildPriceSkinExample() {
-  const themeCss = [
-    '/* ══════════════════════════════════════════════════════════════',
-    '   价格一览皮肤 · 全画布改造示例',
-    '   改法：① 改下面的变量（颜色 / 字体 / 色块 / 装饰文字）',
-    '         ② 需要额外装饰时，在变量后面追加选择器规则',
-    '   骨架：theme.base = endfield（卡片）或 classic（表格）',
-    '   ══════════════════════════════════════════════════════════════ */',
-    ':scope {',
-    '  /* ── 画布 ── */',
-    '  --pr-canvas: #FFF6E9;            /* 画布底色（导出 PNG 的底色也取它） */',
-    '  --pr-card-bg: #FFFFFF;           /* 卡片 / 分类承载面 */',
-    '  --pr-texture: rgba(255, 160, 0, 0.18);  /* 画布网格线（endfield 骨架才有） */',
-    '',
-    '  /* ── 字体 ── */',
-    '  --pr-font-ui: "Microsoft YaHei", "PingFang SC", sans-serif;   /* 名称 / 说明 */',
-    '  --pr-font-mono: "Cascadia Code", Consolas, monospace;         /* 编号 / 金额 / 表头 */',
-    '',
-    '  /* ── 文字与线条 ── */',
-    '  --pr-ink: #1A1A1A;               /* 主要文字与线条 */',
-    '  --pr-ink-2: #5A4A3A;             /* 次级文字（说明 / 备注） */',
-    '  --pr-ink-dim: #8A7860;           /* 表头、单位这类弱信息 */',
-    '  --pr-ink-soft: #B8A78C;          /* 编号、角标这类最浅的字 */',
-    '  --pr-rule: #FFA000;              /* 实线（分类框 / 行分隔） */',
-    '  --pr-rule-soft: #FFE2B0;         /* 虚线 / 更浅的分隔 */',
-    '',
-    '  /* ── 强调色 ── */',
-    '  --pr-lime: #FF3E8A;              /* 卡片左条 / 角块 / 价格右竖线 */',
-    '  --pr-accent: #FF8A00;            /* 顶边三色条第一段 */',
-    '  --pr-accent-2: #7C3AED;          /* 顶边三色条第三段 */',
-    '',
-    '  /* ── 色块（想做色块条就改这些）── */',
-    '  --pr-head-bg: #FF3E8A;           /* 分类头 / 卡片头底色 */',
-    '  --pr-head-fg: #FFFFFF;           /* 分类头 / 卡片头文字 */',
-    '  --pr-no-bg: #7C3AED;             /* 编号列底色 */',
-    '  --pr-no-fg: #FFFFFF;             /* 编号列文字 */',
-    '  --pr-price-bg: #1A1A1A;          /* 价格列底色 */',
-    '  --pr-price-fg: #FFD84D;          /* 价格列文字 */',
-    '  --pr-meta-bg: #FFD84D;           /* 店铺信息条底色 */',
-    '  --pr-meta-fg: #1A1A1A;           /* 店铺信息条文字 */',
-    '  --pr-meta-edge: #1A1A1A;         /* 店铺信息条边框 */',
-    '  --pr-overlay: rgba(255, 246, 233, 0.78);  /* 画布背景图的蒙版色 */',
-    '',
-    '  /* ── 装饰文字（值是带引号的字符串，换文案就改这里）── */',
-    "  --pr-deco-head: '// TAYII HANDBOOK / 塔卫二手册　·　NO.007';",
-    "  --pr-deco-tag: '// ARCHIVE / NO.007';",
-    '}',
-    '',
-    '/* ══════════ 以下是「额外装饰」的示范，删掉也不影响变量生效 ══════════ */',
-    '',
-    '/* ① 画布内框：伪元素默认压在正文之下，盖不住表格与卡片 */',
-    ":scope::before {",
-    "  content: '';",
-    '  position: absolute;',
-    '  inset: 12px;',
-    '  border: 4px solid #FFA000;',
-    '  pointer-events: none;',
-    '}',
-    '',
-    '/* ② 分类卡片：粗描边 + 硬投影（直角，圆角改了也不生效） */',
-    '.pr-ef-card {',
-    '  border: 3px solid var(--pr-ink);',
-    '  box-shadow: 7px 7px 0 var(--pr-accent);',
-    '}',
-    '',
-    '/* ③ 卡片头：底色与字色已在变量里，这里只补下边框与字距 */',
-    '.pr-ef-card-head {',
-    '  border-bottom: 3px solid var(--pr-ink);',
-    '  letter-spacing: 2px;',
-    '}',
-    '',
-    '/* ④ 编号 / 价格：色块来自变量，这里补内边距让色块不贴字 */',
-    '.pr-ef-no { padding: 0 5px; font-weight: 800; }',
-    '.pr-ef-pr { padding: 0 7px; font-weight: 800; }',
-    '',
-    '/* ⑤ 行分隔线 + 名称字重 */',
-    '.pr-ef-item { border-bottom: 1px dashed rgba(255, 160, 0, 0.55); }',
-    '.pr-ef-nm { font-weight: 800; letter-spacing: 0.02em; }',
-    '.pr-ef-note { font-style: normal; }',
-    '',
-    '/* ⑥ 店铺信息条：底色 / 边框在变量里，这里补字重 */',
-    '.pr-shop-label { font-weight: 800; }',
-    '.pr-shop-val { font-weight: 900; }',
-    '',
-    '/* ⑦ 右下角署名 */',
-    '.pr-sign-name { font-weight: 800; letter-spacing: 0.08em; }',
-    '',
-    '/* ⑧ 原版骨架（base=classic）时可用这些选择器：',
-    '   .pr-cat / .pr-cat-head / .pr-cat-name / table.pr-table',
-    '   th.pr-col-name / th.pr-col-price / th.pr-col-note',
-    '   .pr-price / .pr-range / .pr-unit',
-    '   它们在两套骨架里都存在，只是 classic 下才渲染。 */',
-  ].join('\n')
-
-  const bgCss = [
-    '/* 画布底层：底色 + 点阵纸纹 + 内框（伪元素默认在正文之下，不会挡字） */',
-    ':scope {',
-    '  background-color: var(--pr-canvas);',
-    '  background-image: radial-gradient(circle at 12px 12px, rgba(255, 160, 0, 0.16) 0 2.5px, transparent 2.5px);',
-    '  background-size: 24px 24px;',
-    '  background-repeat: repeat;',
-    '}',
-    ':scope::before {',
-    "  content: '';",
-    '  position: absolute;',
-    '  inset: 12px;',
-    '  border: 4px solid #FFA000;',
-    '  pointer-events: none;',
-    '}',
-  ].join('\n')
+/** 望海作为独立海报预设，供面板直接套用。 */
+export function buildPricePoster() {
+  const themeCss = `/* 望海 · 朝汐 | 服务价目海报。卡片使用 endfield 骨架。 */
+:scope {
+  --pr-canvas: #f8f1df;
+  --pr-card-bg: #fffdf5;
+  --pr-texture: #d9d0b9;
+  --pr-font-ui: "Microsoft YaHei", "PingFang SC", sans-serif;
+  --pr-font-mono: "Consolas", "Cascadia Mono", monospace;
+  --pr-ink: #133843;
+  --pr-ink-2: #3e6065;
+  --pr-ink-dim: #466973;
+  --pr-ink-soft: #62797a;
+  --pr-rule: #87a19e;
+  --pr-rule-soft: #d1ded5;
+  --pr-lime: #f15c30;
+  --pr-accent: #173c46;
+  --pr-accent-2: #efa557;
+  --pr-head-bg: transparent;
+  --pr-head-fg: #103a45;
+  --pr-no-bg: transparent;
+  --pr-no-fg: #668080;
+  --pr-price-bg: transparent;
+  --pr-price-fg: #b33818;
+  --pr-meta-bg: #133843;
+  --pr-meta-fg: #fff8e6;
+  --pr-meta-edge: #133843;
+  --pr-overlay: rgba(248,241,223,.84);
+  --pr-deco-head: "服务价目表";
+  --pr-deco-tag: "COASTLINE   /   SERVICE DIRECTORY";
+  border-color: var(--pr-ink);
+  font-family: var(--pr-font-ui);
+}
+/* 横幅上的署名、主标题和纸面细节均为装饰，保留原来的卡片流。 */
+:scope::before {
+  content: "WANGHAI    /    PRICE LIST"; top: 21px; left: 212px;
+  background: none; color: var(--pr-ink-dim); font: 700 11px var(--pr-font-mono); letter-spacing: 2px;
+}
+:scope::after {
+  color: var(--pr-ink); top: 9px; font: 900 26px "SimSun", "Songti SC", serif;
+  letter-spacing: 5px; text-shadow: .4px 0 var(--pr-ink);
+}
+.pr-ef-deco, .pr-content::before, .pr-content::after, .pr-ef-card-deco,
+.pr-ef-card::before, .pr-ef-card::after, .pr-ef-card-head::before, .pr-ef-card-head::after,
+.pr-ef-cat::before, .pr-ef-pr::after, .pr-shop-info::after, .pr-shop-tail::before { opacity: 0; }
+.pr-shop-info {
+  box-shadow: -12px 0 var(--pr-meta-bg), -15px 0 var(--pr-lime), 12px 0 var(--pr-meta-bg);
+  background: var(--pr-meta-bg); color: var(--pr-meta-fg); border-color: var(--pr-meta-edge);
+}
+.pr-shop-label { color: var(--pr-meta-fg); font-weight: 500; opacity: .88; }
+.pr-shop-val { color: var(--pr-meta-fg); letter-spacing: 1px; }
+.pr-shop-tail { box-shadow: none; background: transparent; border-color: var(--pr-rule); }
+.pr-shop-tail .pr-shop-label, .pr-shop-tail .pr-shop-val { color: var(--pr-ink); }
+.pr-ef-card, .pr-cat { background-image: none; border-color: #b9c9c1; box-shadow: inset 3px 0 var(--pr-ink); }
+.pr-ef-card.wide { box-shadow: inset 3px 0 var(--pr-lime); }
+.pr-ef-card-head, .pr-cat-head { border-color: var(--pr-rule); }
+.pr-ef-cat { color: var(--pr-lime); font-weight: 900; font-size: 13px; }
+.pr-ef-cat-name { font: 900 16px "SimSun", serif; letter-spacing: 2px; }
+.pr-ef-item { border-bottom-style: solid; }
+.pr-ef-no { color: var(--pr-no-fg); font-weight: 400; }
+.pr-ef-nm { font-weight: 700; }
+.pr-ef-note { color: var(--pr-ink-2); font-style: normal; }
+.pr-ef-note::after { opacity: .25; }
+.pr-ef-pr { font-weight: 800; }
+.pr-ef-unit { color: var(--pr-ink-dim); font-size: 11px; }
+.pr-ef-cards::before { content: none; }
+.pr-sign { position: relative; }
+.pr-sign::before {
+  content: var(--pr-deco-tag); position: absolute; left: 0; bottom: 0;
+  color: var(--pr-ink-dim); font: 10px var(--pr-font-mono); letter-spacing: 1.5px;
+}
+.pr-sign-name { font-weight: 700; letter-spacing: 2px; }`
+  const bgCss = posterBackground(false)
 
   return {
     type: PRICE_SKIN_TYPE,
     version: 1,
-    name: '示例 · 全画布改造',
-    __说明: '这是一份「整个画布能改什么」的示例：变量、色块、字体、装饰文字、额外装饰都示范了一遍。改完直接导入即可。导入入口：价格一览 → 皮肤 → 导入皮肤。',
+    name: '望海 · 朝汐价目表',
+    __说明: '价格一览 → 皮肤 → 自定义 → 导入皮肤。使用卡片画布和内嵌海岸插画。',
+    __自定义: posterGuide,
     __画布结构: PRICE_SKIN_GUIDE.structure,
     __变量: PRICE_SKIN_GUIDE.vars,
     __软限制: PRICE_SKIN_SOFT_LIMITS,
     __安全边界: PRICE_SKIN_GUIDE.limits,
     theme: {
-      label: '示例 · 全画布改造',
+      label: '望海 · 朝汐价目表',
       base: 'endfield',
       tone: 'light',
       css: themeCss,
+      appearance: { 'text/prefix': 'N°', 'part/价格数字//font-size': '16px', 'part/价格数字//font-weight': '800' },
     },
     background: {
-      label: '示例背景',
+      label: '朝汐 · 海岸日出',
       tone: 'light',
       css: bgCss,
     },
@@ -331,7 +294,8 @@ export function parsePriceSkinPackage(raw) {
   const theme = raw.theme
   const background = raw.background
   if (!theme && !background) return { ok: false, error: '皮肤包至少要包含 theme 或 background' }
-  const themeCss = cssOf(theme)
+  const appearance = normalizeLook('price', theme?.appearance)
+  const themeCss = cssOf(theme).trim() || (Object.keys(appearance).length ? ':scope {}' : '')
   const bgCss = cssOf(background)
   if (theme && !themeCss.trim()) return { ok: false, error: 'theme.css 为空' }
   if (background && !bgCss.trim()) return { ok: false, error: 'background.css 为空' }
@@ -346,7 +310,11 @@ export function parsePriceSkinPackage(raw) {
       name,
       base,
       tone: (theme && theme.tone) === 'dark' ? 'dark' : 'light',
-      theme: theme ? { label: str(theme.label, 40) || name, base, tone: (theme.tone === 'dark' ? 'dark' : 'light'), css: themeCss } : null,
+      theme: theme ? {
+        ...(theme.appearance ? { appearance } : {}),
+        label: str(theme.label, 40) || name, base,
+        tone: theme.tone === 'dark' ? 'dark' : 'light', css: themeCss,
+      } : null,
       background: background ? { label: str(background.label, 40) || name, tone: (background.tone === 'dark' ? 'dark' : 'light'), css: bgCss } : null,
     },
   }
@@ -362,8 +330,7 @@ export function readPriceSkins() {
 
 export function writePriceSkins(list) {
   const next = (Array.isArray(list) ? list : []).filter(k => k && typeof k === 'object' && k.id).slice(0, MAX_SKINS)
-  try { writeJSON(PRICE_SKIN_KEY, next) } catch { /* 存储失败不影响当前会话 */ }
-  return next
+  return writeJSON(PRICE_SKIN_KEY, next) ? next : null
 }
 
 /** 注入用的样式文本（主题 / 背景各自的类名不同，互不干扰） */
@@ -379,4 +346,57 @@ export function priceSkinStyleText(skin) {
     out.push(scopeSkinCss(skin.background.css, priceSkinBgClass(skin.id), 3))
   }
   return out.join('\n')
+}
+
+/** 示例本身即可导入。只保留实际用于终末地工单的短规则，方便按图改写。 */
+export function buildPriceSkinExample() {
+  const base = BUILTIN_PRICE_SKINS.find(item => item.id === 'endfield')
+  const css = base.theme.css + `
+/* 常用选择器速查。顶边、卡片、标签、金额与署名。 */
+:scope::before { background: linear-gradient(90deg,var(--pr-accent) 0 33%,var(--pr-lime) 33% 67%,var(--pr-accent-2) 67%); }
+.pr-ef-card, .pr-cat { background: var(--pr-card-bg); }
+.pr-shop-info, .pr-shop-tail { background: var(--pr-meta-bg); }
+.pr-sign { background: transparent; }
+:scope::after, .pr-shop-label, .pr-shop-val, .pr-sign::before, .pr-sign-name {
+  text-shadow: 0 0 2px var(--pr-canvas), 0 0 4px var(--pr-canvas);
+}
+:scope::after { color: var(--pr-ink-2); }
+.pr-ef-card { box-shadow: inset 3px 0 var(--pr-lime), inset 5px 0 var(--pr-ink), inset 0 -2px var(--pr-ink); }
+.pr-ef-card::after { bottom: 2px; height: 4px; width: 78px; background: repeating-linear-gradient(90deg,var(--pr-ink) 0 2px,transparent 2px 5px,var(--pr-lime) 5px 11px,transparent 11px 13px); }
+.pr-ef-card-head { border-color: var(--pr-ink); }
+.pr-content::before, .pr-content::after { content: none; }
+.pr-ef-card-head::before {
+  top: auto; bottom: -2px; right: 0; width: 30%; height: 2px;
+  background: linear-gradient(90deg,var(--pr-lime) 0 50%,var(--pr-ink) 50% 57%,var(--pr-lime) 57% 100%);
+}
+.pr-ef-card-head::after { width: 15px; height: 7px; background: repeating-linear-gradient(115deg,var(--pr-ink) 0 2px,transparent 2px 5px); }
+.pr-ef-no { color: var(--pr-no-fg); }
+.pr-ef-pr { color: var(--pr-price-fg); font-variant-numeric: tabular-nums; }
+.pr-ef-item { border-bottom-color: var(--pr-rule-soft); }
+.pr-ef-nm { font-weight: 800; }
+.pr-ef-note { color: var(--pr-ink-2); }
+.pr-shop-label { color: var(--pr-meta-fg); opacity: 1; }
+.pr-sign-name { font-weight: 700; color: var(--pr-ink-2); opacity: 1; }
+.pr-ef-cards::before { content: none; }
+.pr-sign { position: relative; }
+.pr-sign::before {
+  content: var(--pr-deco-tag); position: absolute; left: 0; bottom: 0; pointer-events: none;
+  font: 10px var(--pr-font-mono); letter-spacing: 1px; color: var(--pr-ink-2);
+}
+/* classic 专用的标题栏 */
+.pr-cat-head { background: var(--pr-head-bg); color: var(--pr-head-fg); }`
+  return agentExample('price', {
+    type: PRICE_SKIN_TYPE, version: 1, name: '终末地 · 价格一览 · Agent 制作示例',
+    theme: {
+      base: 'endfield', label: '终末地 · 价目工单', tone: 'light', css,
+      appearance: {
+        'text/head': '// PRICE LIST   /   服务价目表', 'text/tag': '// SERVICE RECORD',
+        'color/lime': '#B8FF3D', 'part/分类名称//font-weight': '800',
+        'part/价格数字//font-variant-numeric': 'tabular-nums', 'part/画布/after/letter-spacing': '2px',
+      },
+    },
+  }, {
+    __画布结构: PRICE_SKIN_GUIDE.structure, __变量: PRICE_SKIN_GUIDE.vars,
+    __软限制: PRICE_SKIN_SOFT_LIMITS, __安全边界: PRICE_SKIN_GUIDE.limits,
+  })
 }

@@ -1,17 +1,17 @@
 <template>
   <div class="local-music" :class="{ entered: entered }">
     <div class="local-header">
-      <div><h2>蓝图记录</h2><p class="desc">管理各阶段基建蓝图</p></div>
+      <div><h2>蓝图记录</h2><p class="desc">单击选中记录，双击复制蓝图码</p></div>
     </div>
 
     <div>
-      <div class="local-toolbar">
+      <div class="local-toolbar list-toolbar">
         <button class="rc-global-btn" @click="handleAdd">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
           <span>新增</span>
         </button>
         <label class="select-limit-box" title="最多可同时选中的记录数">
-          <span>选中</span>
+          <span>多选上限</span>
           <input type="number" min="1" v-model.number="selectLimit" />
         </label>
         <div class="toolbar-spacer"></div>
@@ -22,15 +22,15 @@
         </div>
       </div>
 
-      <div class="song-list" :key="listKey">
+      <div class="song-list bp-list" :key="listKey">
         <div class="bp-header">
           <div class="bp-col name">名称</div>
           <div class="bp-col code">蓝图码</div>
           <div class="bp-col land">占地</div>
           <div class="bp-col products">产物</div>
           <div class="bp-col source">备注</div>
-          <div class="bp-move-space" v-if="sortMode === 'group'"></div>
-          <div class="bp-actions-space"></div>
+          <div class="bp-move-space" v-if="sortMode === 'group'">排序</div>
+          <div class="bp-actions-space">操作</div>
         </div>
 
         <template v-for="(row, idx) in displayRows" :key="row.type === 'group' ? 'g-' + row.name : row.item.id">
@@ -69,11 +69,11 @@
             @dblclick="copyCode(row.item)"
             :title="'单击选中 · 双击复制蓝图码: ' + (row.item.code || '—')"
           >
-            <div class="bp-col name">{{ row.item.name || '未命名' }}</div>
+            <div class="bp-col name" :title="row.item.name">{{ row.item.name || '未命名' }}</div>
             <div class="bp-col code">{{ row.item.code || '—' }}</div>
             <div class="bp-col land">{{ row.item.land || '—' }}</div>
-            <div class="bp-col products">{{ row.item.products || '—' }}</div>
-            <div class="bp-col source">{{ row.item.note || '—' }}</div>
+            <div class="bp-col products" :title="row.item.products">{{ row.item.products || '—' }}</div>
+            <div class="bp-col source" :title="row.item.note">{{ row.item.note || '—' }}</div>
             <span class="bp-move" v-if="sortMode === 'group'">
               <button class="bp-sort-btn" @click.stop="moveInGroup(row.groupName, row.item, -1)" :disabled="row.idxInGroup === 0">↑</button>
               <button class="bp-sort-btn" @click.stop="moveInGroup(row.groupName, row.item, 1)" :disabled="row.idxInGroup === row.groupTotal - 1">↓</button>
@@ -424,11 +424,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
 <style scoped>
 .bp-col { flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bp-col.code { font-family: var(--font-mono) !important; font-weight: 600; flex: 0.8; }
+.bp-col.code { font-family: var(--font-mono) !important; font-weight: 600; flex: 1.2; }
 .bp-col.name { font-weight: 700; flex: 0.8; }
-.bp-col.land { flex: 0.5; text-align: center; }
-.bp-col.products { flex: 1.2; }
-.bp-col.source { flex: 0.8; opacity: 0.6; }
+.bp-col.land { flex: 0 0 82px; text-align: center; }
+.bp-col.products { flex: 1; }
+.bp-col.source { flex: 1; opacity: .8; }
+.bp-list :is(.bp-header,.bp-group-head,.song-item) { padding-inline: var(--page-gutter); }
 .copyable { cursor: pointer; border-bottom: 1px dashed var(--border-color); }
 .copyable:hover { opacity: 0.7; }
 .bp-header {
@@ -445,14 +446,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   z-index: 2;
   background: var(--bg-secondary);
 }
-.bp-header .bp-col { font-size: 11px; }
-.bp-actions-space { width: 80px; flex-shrink: 0; }
-.bp-move-space { width: 44px; flex-shrink: 0; }
+.bp-header .bp-col { font-size: 12px; opacity: 1; }
+.bp-actions-space, .bp-list .song-actions { width: 68px; flex-shrink: 0; margin-left: 8px; text-align: center; justify-content: center; }
+.bp-move-space, .bp-list .bp-move { width: 56px; flex-shrink: 0; text-align: center; }
+.bp-list .bp-sort-btn { width: 26px; height: 26px; font-size: 13px; }
 
 /* 分组头（仅下方一条分割线，避免多组相邻时线条叠粗） */
 .bp-group-head {
   display: flex; align-items: center; gap: 8px;
-  height: 30px; padding: 0 12px;
+  min-height: 36px; padding: 3px 12px;
   cursor: pointer;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);

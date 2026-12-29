@@ -1,35 +1,33 @@
 <template>
   <div class="local-music" :class="{ entered: entered }">
     <div class="local-header">
-      <div><h2>每日汇报</h2><p class="desc">生成代肝日报，可导出图片 · 支持多页并行</p></div>
-    </div>
-
-    <div class="local-toolbar">
-      <span class="view-tabs rp-page-tabs" ref="tabsRef" @wheel="onTabsWheel">
-        <span
-          v-for="(p, i) in pages"
-          :key="p.id"
-          class="tl-entry-btn page-tab"
-          :class="{ active: i === current }"
-          @click="current = i"
-          :title="p.label || ('页 ' + (i + 1))"
-        >
-          <span class="page-tab-label">{{ p.label || ('页 ' + (i + 1)) }}</span>
-          <span v-if="pages.length > 1" class="page-tab-close" @click.stop="removePage(i)" title="关闭此页">×</span>
+      <div><h2>每日汇报</h2><p class="desc">多页编辑与图片导出</p></div>
+      <div class="rp-page-actions">
+        <span class="view-tabs rp-page-tabs" ref="tabsRef" @wheel="onTabsWheel">
+          <span
+            v-for="(p, i) in pages"
+            :key="p.id"
+            class="tl-entry-btn page-tab"
+            :class="{ active: i === current }"
+            @click="current = i"
+            :title="p.label || ('页 ' + (i + 1))"
+          >
+            <span class="page-tab-label">{{ p.label || ('页 ' + (i + 1)) }}</span>
+            <span v-if="pages.length > 1" class="page-tab-close" @click.stop="removePage(i)" title="关闭此页">×</span>
+          </span>
         </span>
-      </span>
-      <button
-        class="rc-global-btn"
-        @click="addPage"
-        :disabled="pages.length >= MAX_PAGES"
-        :title="pages.length >= MAX_PAGES ? '最多 ' + MAX_PAGES + ' 页' : '新增一页'"
-      >+ 新页</button>
-      <button
-        class="rc-global-btn"
-        title="删除所有页签，只留一个新页"
-        @click="clearAllPages"
-      >清除页签</button>
-      <div class="toolbar-spacer"></div>
+        <button
+          class="rc-global-btn"
+          @click="addPage"
+          :disabled="pages.length >= MAX_PAGES"
+          :title="pages.length >= MAX_PAGES ? '最多 ' + MAX_PAGES + ' 页' : '新增一页'"
+        >+ 新页</button>
+        <button
+          class="rc-global-btn"
+          title="删除所有页签，只留一个新页"
+          @click="clearAllPages"
+        >清除页签</button>
+      </div>
     </div>
 
     <div class="rp-pages" @mouseenter="refreshCurrent">
@@ -45,12 +43,15 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, inject, onMounted } from 'vue'
+import { ref, reactive, watch, inject, provide, onMounted } from 'vue'
+import { readSkins } from '@/data/report-skins.js'
 import ReportSheet from '@/components/ReportSheet.vue'
 import { usePageEnter } from '@/composables/usePageEnter.js'
 import { readReportPages, writeReportPages, MAX_REPORT_PAGES } from '@/data/report-pages.js'
 
 const MAX_PAGES = MAX_REPORT_PAGES
+// 所有页签共用同一份皮肤库，避免另一页导入时用旧列表覆盖新皮肤。
+provide('reportSkinLibrary', ref(readSkins()))
 
 const activeTab = inject('activeTab', null)
 
@@ -132,6 +133,8 @@ function removePage(i) {
 
 <style scoped>
 .local-music { display: flex; flex-direction: column; overflow: hidden; }
+.local-header > div:first-child { flex: none; }
+.rp-page-actions { display: flex; align-items: center; min-width: 0; gap: 8px; }
 .rp-pages { flex: 1; min-height: 0; display: flex; overflow: hidden; }
 .rp-pages > * { width: 100%; }
 /* 页签溢出时横向滚动，滚动条隐藏；自身可收缩，不会把「+ 新页」挤出去 */

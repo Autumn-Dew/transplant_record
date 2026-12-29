@@ -1,20 +1,18 @@
 <template>
-  <div class="local-music" :class="{ entered: entered }">
+  <div class="local-music admin-page" :class="{ entered: entered }" @keydown.ctrl.s.prevent="section === 'prices' && dirty && saveToLocal()">
     <div class="local-header">
-      <div><h2>数据管理</h2><p class="desc">价格数据 · 游戏与服务项目（游戏目录为唯一数据源，创建项目 / 筛选 / 统计 / 价格表自动同步）</p></div>
+      <div><h2>数据管理</h2><p class="desc">{{ section === 'prices' ? '按游戏维护店铺信息和服务价格，切换游戏前请保存修改。' : '维护游戏目录、简称与启用状态。' }}</p></div>
+      <span class="view-tabs" role="group" aria-label="管理内容">
+        <button class="tl-entry-btn" :aria-pressed="section === 'prices'" :class="{ active: section === 'prices' }" @click="section = 'prices'">价格数据</button>
+        <button class="tl-entry-btn" :aria-pressed="section === 'games'" :class="{ active: section === 'games' }" @click="section = 'games'">游戏与服务</button>
+      </span>
     </div>
 
-    <div class="local-toolbar">
-      <span class="view-tabs">
-        <span class="tl-entry-btn" :class="{ active: section === 'prices' }" @click="section = 'prices'">价格数据</span>
-        <span class="tl-entry-btn" :class="{ active: section === 'games' }" @click="section = 'games'">游戏与服务</span>
-      </span>
-      <template v-if="section === 'prices'">
-        <SelectBox v-model="game" :options="gameOptions" width="130px" />
-        <button class="rc-global-btn" @click="addCategory">+ 类别</button>
-      </template>
+    <div class="local-toolbar" v-if="section === 'prices'">
+      <SelectBox v-model="game" :options="gameOptions" width="174px" />
+      <button class="rc-global-btn" @click="addCategory">+ 类别</button>
       <div class="toolbar-spacer"></div>
-      <template v-if="section === 'prices'">
+      <div class="ad-transfers">
         <button class="rc-global-btn" @click="exportCurrentJSON" title="导出当前选中游戏的价格表">导出当前</button>
         <button class="rc-global-btn" @click="downloadAllJSON" title="把全部游戏的价格表导出成一份 JSON（可用于导入）">导出全部</button>
         <button
@@ -28,85 +26,99 @@
           @click="pickImport('all')"
         >导入全部</button>
         <input ref="importRef" type="file" accept="application/json,.json" class="ad-import-file" @change="importJSON" />
-        <span class="ad-import-msg" v-if="importMsg">{{ importMsg }}</span>
-        <button
-          class="rc-global-btn"
-          :class="{ 'is-dirty': dirty }"
-          :title="dirty ? '有未保存的修改（切页或关闭窗口会丢失）' : '当前没有未保存的修改'"
-          @click="saveToLocal"
-        >保存{{ dirty ? ' ·未保存' : '' }}</button>
-      </template>
+      </div>
+      <button
+        class="rc-global-btn"
+        :class="{ 'is-dirty': dirty }"
+        :title="dirty ? '保存当前修改（Ctrl+S）' : '当前没有未保存的修改'"
+        @click="saveToLocal"
+      >{{ dirty ? '保存修改' : '保存' }}</button>
+      <span class="ad-import-msg" role="status" v-if="importMsg">{{ importMsg }}</span>
     </div>
 
     <!-- 游戏与服务：原先的独立「游戏管理」页面已并入此处（不再有独立导航入口，游戏不使用图标） -->
     <GameSection v-if="section === 'games'" />
 
-    <div v-else class="ad-body">
-      <div class="ad-shop">
-        <div class="ad-cat-head">
-          <span class="ad-cat-name" style="padding-left:8px">店铺信息</span>
-          <button
-            class="ad-add-item"
-            style="margin-left:8px"
-            :title="shopHidden ? '价格表当前不显示店铺信息，点此恢复显示' : '隐藏后价格表将不显示店铺信息'"
-            @click="toggleShopHidden"
-          >{{ shopHidden ? '已隐藏（点此显示）' : '在价格表中隐藏' }}</button>
-        </div>
-        <div class="ad-cat-items">
-          <div class="ad-item-header">
-            <span style="width:24px"></span>
-            <span class="ad-col-pos">位置</span>
-            <span class="ad-col-label">名称</span>
-            <span class="ad-col-note">内容</span>
-            <span style="width:28px"></span>
+    <div v-else class="ad-work">
+      <aside class="ad-directory">
+        <strong>价格目录</strong>
+        <input class="ad-inp" type="search" v-model="query" placeholder="搜索类别、项目或编号" aria-label="搜索类别、项目、编号或备注"
+          @keydown.enter.prevent="!$event.isComposing && jump(navigation[0], true)" @keydown.esc="query = ''" />
+        <nav aria-label="价格目录">
+          <button v-for="entry in navigation" :key="entry.index + '-' + entry.item"
+            :class="{ active: !query && activeIndex === entry.index }" @click="jump(entry)">
+            <span>{{ entry.name }}<small v-if="entry.group">{{ entry.group }}</small></span>
+            <small>{{ entry.hidden ? '隐藏' : entry.count }}</small>
+          </button>
+          <small v-if="!navigation.length">没有匹配项</small>
+        </nav>
+      </aside>
+      <div ref="editor" class="ad-body" @scroll="trackSection">
+        <div class="ad-shop">
+          <div class="ad-cat-head">
+            <span class="ad-cat-name">店铺信息</span>
+            <button
+              class="ad-add-item"
+              :title="shopHidden ? '价格表当前不显示店铺信息，点此恢复显示' : '隐藏后价格表将不显示店铺信息'"
+              @click="toggleShopHidden"
+            >{{ shopHidden ? '已隐藏（点此显示）' : '在价格表中隐藏' }}</button>
           </div>
-          <div v-for="(info, si) in shopInfo" :key="info.id" class="ad-item">
-            <span class="ad-sort ad-sort-sm">
-              <button class="ad-sort-btn" @click="moveShop(si, -1)" :disabled="si === 0">↑</button>
-              <button class="ad-sort-btn" @click="moveShop(si, 1)" :disabled="si === shopInfo.length - 1">↓</button>
+          <div class="ad-cat-items">
+            <div class="ad-item-header">
+              <span>排序</span>
+              <span class="ad-col-pos">位置</span>
+              <span class="ad-col-label">名称</span>
+              <span class="ad-col-note">内容</span>
+              <span style="width:28px"></span>
+            </div>
+            <div v-for="(info, si) in shopInfo" :key="info.id" class="ad-item">
+              <span class="ad-sort ad-sort-sm">
+                <button class="ad-sort-btn" title="上移" @click="moveShop(si, -1)" :disabled="si === 0">↑</button>
+                <button class="ad-sort-btn" title="下移" @click="moveShop(si, 1)" :disabled="si === shopInfo.length - 1">↓</button>
+              </span>
+              <SelectBox v-model="info.position" :options="positionOptions" width="84px" />
+              <input v-model="info.label" aria-label="信息名称" class="ad-inp ad-col-label" placeholder="名称" />
+              <input v-model="info.value" aria-label="信息内容" class="ad-inp ad-col-note" placeholder="内容" />
+              <button class="ad-btn-del" title="删除店铺信息" @click="shopInfo.splice(si, 1)">×</button>
+            </div>
+            <button class="ad-add-item" @click="addShopInfo">+ 信息</button>
+          </div>
+        </div>
+        <div v-for="(cat, ci) in allCategories" :key="ci" class="ad-cat">
+          <div class="ad-cat-head">
+            <span class="ad-sort">
+              <button class="ad-sort-btn" title="上移" @click="moveCat(cat, -1)" :disabled="catIndex(cat) === 0">↑</button>
+              <button class="ad-sort-btn" title="下移" @click="moveCat(cat, 1)" :disabled="catIndex(cat) === allCategories.length - 1">↓</button>
             </span>
-            <SelectBox v-model="info.position" :options="positionOptions" width="70px" />
-            <input v-model="info.label" class="ad-inp ad-col-label" placeholder="名称" />
-            <input v-model="info.value" class="ad-inp ad-col-note" placeholder="内容" />
-            <button class="ad-btn-del" @click="shopInfo.splice(si, 1)">×</button>
+            <input v-model="cat.name" aria-label="类别名称" class="ad-inp ad-cat-name" :class="{ 'ad-inp-hidden': cat.hidden }" />
+            <button class="ad-btn-hide" :class="{ 'is-hidden': cat.hidden }" @click="toggleHidden(cat)" :title="cat.hidden ? '当前状态：已隐藏（价格一览、导出图、文案里都不出现）。点一下改为显示' : '当前状态：显示中。点一下改为隐藏（数据保留，随时可恢复）'">{{ cat.hidden ? '隐藏' : '显示' }}</button>
+            <button class="ad-btn-del" title="删除整个类别" @click="removeCat(cat)">×</button>
           </div>
-          <button class="ad-add-item" @click="addShopInfo">+ 信息</button>
-        </div>
-      </div>
-      <div v-for="(cat, ci) in allCategories" :key="ci" class="ad-cat">
-        <div class="ad-cat-head">
-          <span class="ad-sort">
-            <button class="ad-sort-btn" @click="moveCat(cat, -1)" :disabled="catIndex(cat) === 0">↑</button>
-            <button class="ad-sort-btn" @click="moveCat(cat, 1)" :disabled="catIndex(cat) === allCategories.length - 1">↓</button>
-          </span>
-          <input v-model="cat.name" class="ad-inp ad-cat-name" :class="{ 'ad-inp-hidden': cat.hidden }" />
-          <button class="ad-btn-hide" :class="{ 'is-hidden': cat.hidden }" @click="toggleHidden(cat)" :title="cat.hidden ? '当前状态：已隐藏（价格一览、导出图、文案里都不出现）。点一下改为显示' : '当前状态：显示中。点一下改为隐藏（数据保留，随时可恢复）'">{{ cat.hidden ? '隐藏' : '显示' }}</button>
-          <button class="ad-btn-del" @click="removeCat(cat)">×</button>
-        </div>
-        <div class="ad-cat-items">
-          <div class="ad-item-header">
-            <span style="width:24px"></span>
-            <span class="ad-col-key">编号</span>
-            <span class="ad-col-name">名称</span>
-            <span class="ad-col-price">价格</span>
-            <span class="ad-col-unit">单位</span>
-            <span class="ad-col-note">备注</span>
-            <span style="width:60px"></span>
+          <div class="ad-cat-items">
+            <div class="ad-item-header">
+              <span>排序</span>
+              <span class="ad-col-key">编号</span>
+              <span class="ad-col-name">名称</span>
+              <span class="ad-col-price">价格</span>
+              <span class="ad-col-unit">单位</span>
+              <span class="ad-col-note">备注</span>
+              <span>可见性</span><span></span>
+            </div>
+            <div v-for="(item, ii) in cat.items" :key="ii" class="ad-item" :class="{ 'ad-item-hidden': item.hidden }">
+              <span class="ad-sort ad-sort-sm">
+                <button class="ad-sort-btn" title="上移" @click="moveItem(cat, ii, -1)" :disabled="ii === 0">↑</button>
+                <button class="ad-sort-btn" title="下移" @click="moveItem(cat, ii, 1)" :disabled="ii === cat.items.length - 1">↓</button>
+              </span>
+              <input v-model.number="item.key" aria-label="编号" class="ad-inp ad-col-key" type="number" />
+              <input v-model="item.name" aria-label="项目名称" class="ad-inp ad-col-name" />
+              <input v-model.number="item.price" aria-label="价格" class="ad-inp ad-col-price" type="number" step="any" />
+              <input v-model="item.unit" aria-label="单位" class="ad-inp ad-col-unit" placeholder="—" />
+              <input v-model="item.note" aria-label="备注" class="ad-inp ad-col-note" placeholder="—" />
+              <button class="ad-btn-hide ad-btn-hide-sm" :class="{ 'is-hidden': item.hidden }" @click="toggleHidden(item)" :title="item.hidden ? '当前状态：已隐藏（价格一览、导出图、文案里都不出现）。点一下改为显示' : '当前状态：显示中。点一下改为隐藏（数据保留，随时可恢复）'">{{ item.hidden ? '隐藏' : '显示' }}</button>
+              <button class="ad-btn-del" title="删除项目" @click="cat.items.splice(ii, 1)">×</button>
+            </div>
+            <button class="ad-add-item" @click="addItem(cat)">+ 项目</button>
           </div>
-          <div v-for="(item, ii) in cat.items" :key="ii" class="ad-item" :class="{ 'ad-item-hidden': item.hidden }">
-            <span class="ad-sort ad-sort-sm">
-              <button class="ad-sort-btn" @click="moveItem(cat, ii, -1)" :disabled="ii === 0">↑</button>
-              <button class="ad-sort-btn" @click="moveItem(cat, ii, 1)" :disabled="ii === cat.items.length - 1">↓</button>
-            </span>
-            <input v-model.number="item.key" class="ad-inp ad-col-key" type="number" />
-            <input v-model="item.name" class="ad-inp ad-col-name" />
-            <input v-model.number="item.price" class="ad-inp ad-col-price" type="number" step="any" />
-            <input v-model="item.unit" class="ad-inp ad-col-unit" placeholder="—" />
-            <input v-model="item.note" class="ad-inp ad-col-note" placeholder="—" />
-            <button class="ad-btn-hide ad-btn-hide-sm" :class="{ 'is-hidden': item.hidden }" @click="toggleHidden(item)" :title="item.hidden ? '当前状态：已隐藏（价格一览、导出图、文案里都不出现）。点一下改为显示' : '当前状态：显示中。点一下改为隐藏（数据保留，随时可恢复）'">{{ item.hidden ? '隐藏' : '显示' }}</button>
-            <button class="ad-btn-del" @click="cat.items.splice(ii, 1)">×</button>
-          </div>
-          <button class="ad-add-item" @click="addItem(cat)">+ 项目</button>
         </div>
       </div>
     </div>
@@ -179,6 +191,7 @@ onMounted(loadShopInfo)
 // —— 复位未保存标记的逻辑与它合并写在下方的 watch(game) 里
 function addShopInfo() {
   shopInfo.value.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), label: '', value: '', position: 'head' })
+  nextTick(() => jump({ index: -1, item: shopInfo.value.length - 1 }, true))
 }
 function moveShop(i, dir) {
   const t = i + dir
@@ -196,6 +209,67 @@ watch(game, (g) => {
   if (!g) return
   if (!prices.value[g]) prices.value[g] = { categories: [] }
 }, { immediate: true })
+const editor = ref(null)
+const query = ref('')
+const activeIndex = ref(-1)
+const navigation = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  const entries = [{ index: -1, name: '店铺信息', rows: shopInfo.value },
+    ...allCategories.value.map((cat, index) => ({
+      index, name: cat.name || '未命名类别', rows: cat.items, hidden: cat.hidden,
+    }))]
+  return entries.flatMap(({ index, name, rows, hidden }) => {
+    const entry = { index, name, hidden, count: rows.length }
+    if (!q) return [entry]
+    const results = name.toLowerCase().includes(q) ? [entry] : []
+    rows.forEach((row, item) => {
+      const label = row.name || row.label || '未命名'
+      if ([label, row.key, row.note, row.value].some(v => String(v ?? '').toLowerCase().includes(q))) {
+        results.push({ index, item, name: label, group: name, hidden: hidden || row.hidden })
+      }
+    })
+    return results
+  })
+})
+
+function jump(entry, focus = false) {
+  if (!entry || !editor.value) return
+  const section = editor.value.children[entry.index + 1]
+  if (!section) return
+  const row = entry.item == null ? null : section.querySelectorAll('.ad-item')[entry.item]
+  const target = row || section
+  target.scrollIntoView({ block: row ? 'center' : 'start' })
+  jumpTop = editor.value.scrollTop
+  activeIndex.value = entry.index
+  const input = row ? row.querySelector('.ad-col-name, .ad-col-label') : section.querySelector('input.ad-cat-name')
+  if (input && (focus || row)) {
+    input.focus({ preventScroll: true })
+    input.select()
+  }
+}
+
+// 跳到靠近底部的类别时，它可能无法滚动到容器顶端。保留刚选中的类别直到再次滚动。
+let jumpTop = null
+function trackSection() {
+  const el = editor.value
+  if (!el || jumpTop === el.scrollTop) return
+  jumpTop = null
+  const top = el.getBoundingClientRect().top + 32
+  let i = -2
+  for (const section of el.children) {
+    if (section.getBoundingClientRect().top > top) break
+    i++
+  }
+  activeIndex.value = Math.max(-1, i)
+}
+
+watch([game, section], () => {
+  query.value = ''
+  jumpTop = null
+  activeIndex.value = -1
+  if (editor.value) editor.value.scrollTop = 0
+})
+
 function catIndex(cat) { return allCategories.value.indexOf(cat) }
 
 // ── 未保存标记 ──
@@ -244,9 +318,11 @@ function addCategory() {
   let n = 2
   while (names.has(name)) name = `新类别 ${n++}`
   cats.push({ name, items: [] })
+  nextTick(() => jump({ index: cats.length - 1 }, true))
 }
 function addItem(cat) {
   cat.items.push({ key: nextKey(), name: '', price: 0, unit: '', note: '' })
+  nextTick(() => jump({ index: catIndex(cat), item: cat.items.length - 1 }, true))
 }
 function removeCat(cat) {
   const all = allCategories.value
@@ -429,32 +505,23 @@ async function importJSON(e) {
 .ad-btn-hide-sm { width: 44px; padding: 0; }
 .ad-inp-hidden { opacity: 0.45; text-decoration: line-through; }
 .ad-item-hidden { opacity: 0.5; }
-.ad-body { padding: 12px 16px; }
 /* 导入：文件选择器藏起来，由「导入」按钮触发 */
 .ad-import-file { display: none; }
 .ad-import-msg {
-  font-size: 11px; font-family: var(--font-mono); opacity: 0.75;
-  max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; font-family: var(--font-mono); opacity: .85;
+  flex-basis: 100%; text-align: right; overflow-wrap: anywhere;
 }
 .ad-shop { border: 2px solid var(--border-color); margin-bottom: 16px; background: var(--bg-primary); }
-.ad-col-pos { width: 70px; flex-shrink: 0; }
-.ad-col-label { width: 120px; flex-shrink: 0; }
 .ad-cat { border: 2px solid var(--border-color); margin-bottom: 16px; background: var(--bg-primary); }
 .ad-cat-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--bg-secondary); border-bottom: 1px solid var(--border-color); }
 .ad-cat-name { flex: 1; font-weight: 700; font-size: 13px; }
 .ad-cat-items { padding: 8px 12px; }
-.ad-item-header { display: flex; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--border-color); margin-bottom: 6px; }
+.ad-item-header { border-bottom: 1px solid var(--border-color); margin-bottom: 6px; }
 .ad-item-header span { font-size: 10px; font-family: var(--font-mono); opacity: 0.4; }
-.ad-item { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
+.ad-item { padding: 3px 0; }
 .ad-inp { border: 2px solid var(--border-color); padding: 3px 6px; font-size: 12px; font-family: inherit; background: var(--bg-primary); color: var(--text-primary); }
 .ad-inp:focus { border-color: var(--btn-hover-bg); outline: none; }
-.ad-col-key { width: 100px; flex-shrink: 0; }
-.ad-col-name { width: 160px; flex-shrink: 0; }
-.ad-col-price { width: 60px; flex-shrink: 0; }
-.ad-col-unit { width: 50px; flex-shrink: 0; }
-.ad-col-note { flex: 1; min-width: 80px; }
-.ad-sort { display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; }
-.ad-sort-sm { gap: 0; }
+.ad-sort { display: flex; gap: 2px; flex-shrink: 0; }
 .ad-sort-btn { font-size: 9px; padding: 0 4px; border: 1px solid var(--border-color); background: var(--bg-secondary); cursor: pointer; font-family: var(--font-mono); line-height: 1.4; color: var(--text-primary); transition: background var(--motion-duration-normal), color var(--motion-duration-normal); }
 .ad-sort-btn:hover { background: var(--btn-hover-bg); color: var(--btn-hover-text); }
 .ad-sort-btn:disabled { opacity: 0.15; cursor: default; }
@@ -463,4 +530,45 @@ async function importJSON(e) {
 .ad-btn-del:hover { background: #d00; color: #fff; border-color: #d00; }
 .ad-add-item { font-size: 11px; padding: 4px 8px; border: 2px dashed var(--border-color); background: var(--bg-secondary); cursor: pointer; font-family: var(--font-mono); margin-top: 6px; width: 100%; color: var(--text-primary); transition: border-color var(--motion-duration-normal); }
 .ad-add-item:hover { border-color: var(--btn-hover-bg); }
+.admin-page { display: flex; flex-direction: column; overflow: hidden; }
+.admin-page > .local-header, .admin-page > .local-toolbar { flex: none; }
+.admin-page > .local-toolbar { flex-wrap: wrap; }
+.ad-transfers { display: flex; align-items: center; gap: 6px; padding-right: 12px; margin-right: 4px; border-right: 1px solid var(--border-color); }
+.ad-transfers .rc-global-btn { font-size: 12px; padding-inline: 12px; }
+.admin-page .local-toolbar > .rc-global-btn:last-of-type { min-width: 104px; justify-content: center; }
+.admin-page .rc-global-btn.is-dirty { background: var(--btn-hover-bg); color: var(--btn-hover-text); }
+.ad-work { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(170px, 17vw, 244px) minmax(0,1fr); gap: 16px; padding: 16px var(--page-gutter); }
+.ad-directory { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--bg-primary); border: 1px solid var(--border-color); }
+.ad-directory strong { font-size: 14px; }
+.ad-directory input { width: 100%; height: 32px; padding: 0 8px; flex: none; }
+.ad-directory nav, .ad-body { overflow: auto; scrollbar-width: thin; }
+.ad-directory button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; background: transparent; color: inherit; padding: 10px 8px; text-align: left; font: inherit; font-size: 13px; border: none; border-bottom: 1px solid var(--border-color); cursor: pointer; }
+.ad-directory button span { overflow-wrap: anywhere; }
+.ad-directory small { font-size: 11px; display: block; opacity: .78; }
+.ad-directory button.active, .ad-directory button:hover { color: var(--btn-hover-text); background: var(--btn-hover-bg); font-weight: bold; }
+.ad-body { padding: 0 4px 0 0; scroll-padding-top: 1px; }
+.ad-cat-head { min-height: 46px; }
+.ad-cat-head .ad-add-item { width: auto; margin: 0; border-style: solid; }
+.ad-cat-head .ad-cat-name { min-width: 0; font-size: 14px; }
+.ad-item, .ad-item-header { display: grid; grid-template-columns: 46px 65px minmax(110px,1.2fr) 88px 66px minmax(130px,2fr) 48px 30px; gap: 8px; align-items: center; }
+.ad-shop .ad-item, .ad-shop .ad-item-header { grid-template-columns: 46px 84px minmax(125px,1fr) minmax(160px,3fr) 30px; }
+.ad-item > *, .ad-item-header > span { width: 100%; min-width: 0; }
+.ad-item-header { padding: 4px 0 8px; }
+.ad-item-header span { font-size: 12px; opacity: .84; font-weight: 600; }
+.ad-item:focus-within { background: var(--bg-secondary); opacity: 1; }
+.ad-inp { min-width: 0; font-size: 13px; height: 30px; }
+.ad-inp:focus { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+.ad-sort-btn { height: 28px; width: 22px; font-size: 13px; padding: 0; }
+.ad-item .ad-btn-hide, .ad-item .ad-btn-del { height: 28px; }
+.ad-col-price, .ad-col-key { font-variant-numeric: tabular-nums; }
+.ad-item .ad-col-price { text-align: right; font-weight: 600; }
+.ad-add-item { height: 30px; font-size: 12px; }
+@media (max-width: 1050px) {
+  .ad-work { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); gap: 8px; padding: 8px; }
+  .ad-directory { flex-direction: row; align-items: center; padding: 6px; }
+  .ad-directory strong { display: none; }
+  .ad-directory input { width: 160px; }
+  .ad-directory nav { display: flex; }
+  .ad-directory button { white-space: nowrap; padding: 6px; border: 0; }
+}
 </style>

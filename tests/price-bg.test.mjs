@@ -19,8 +19,42 @@ globalThis.localStorage = {
 
 const { readPriceBg, writePriceBg, MAX_BG_DATA_URL } = await import('../src/data/price-bg.js')
 const { KEYS } = await import('../src/data/storage.js')
+const { readPriceTheme, writePriceTheme, forgetPriceSkin } = await import('../src/data/price-theme.js')
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
+
+test('旧版全局外观保留为默认值，改动一个游戏不覆盖其他游戏', () => {
+  LS.clear()
+  LS.set(KEYS.PRICE_THEME, JSON.stringify('endfield'))
+  LS.set(KEYS.PRICE_BG, JSON.stringify(PNG))
+  assert.equal(readPriceTheme('ak'), 'endfield')
+  assert.equal(readPriceBg('ak'), PNG)
+  writePriceTheme('skin-blue', 'ak')
+  writePriceBg('', 'ak')
+  assert.equal(readPriceTheme('ak'), 'skin-blue')
+  assert.equal(readPriceBg('ak'), '')
+  assert.equal(readPriceTheme('endfield'), 'endfield')
+  assert.equal(readPriceBg('endfield'), PNG)
+  writePriceTheme('classic', 'endfield')
+  writePriceBg(PNG + 'new', 'endfield')
+  assert.equal(readPriceTheme('ak'), 'skin-blue')
+  assert.equal(readPriceBg('ak'), '')
+  assert.equal(readPriceTheme('endfield'), 'classic')
+  assert.equal(readPriceBg('endfield'), PNG + 'new')
+  assert.equal(readPriceTheme('new'), 'endfield')
+  assert.equal(readPriceBg('new'), PNG)
+})
+
+test('删除共用皮肤时清理全部引用，保留其他游戏的选择', () => {
+  LS.clear()
+  LS.set(KEYS.PRICE_THEME, JSON.stringify('skin-blue'))
+  writePriceTheme('skin-blue', 'ak')
+  writePriceTheme('skin-red', 'other')
+  forgetPriceSkin('blue')
+  assert.equal(readPriceTheme('ak'), 'endfield')
+  assert.equal(readPriceTheme('new'), 'endfield')
+  assert.equal(readPriceTheme('other'), 'skin-red')
+})
 
 test('没存过 → 空串（界面按纯色底处理）', () => {
   LS.clear()

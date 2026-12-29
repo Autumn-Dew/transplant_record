@@ -9,7 +9,8 @@
 // JPEG 质量 0.78，并做 2MB 上限校验；超限就不存（返回空串，由调用方提示）。
 // ═══════════════════════════════════════════════════════════════════
 
-import { KEYS, readJSON, writeJSON } from './storage.js'
+import { KEYS } from './storage.js'
+import { readPriceSetting, writePriceSetting } from './price-game-settings.js'
 
 export const MAX_BG_DATA_URL = 2 * 1024 * 1024 // 2MB
 export const MAX_BG_WIDTH = 1600
@@ -20,21 +21,17 @@ function isImageDataUrl(v) {
 }
 
 /** 读取已保存的背景图（缺失 / 损坏 / 超限一律当成「没有」） */
-export function readPriceBg() {
-  const raw = readJSON(KEYS.PRICE_BG, '')
+export function readPriceBg(gameId) {
+  const raw = readPriceSetting(KEYS.PRICE_BG, gameId)
   if (!isImageDataUrl(raw) || raw.length > MAX_BG_DATA_URL) return ''
   return raw
 }
 
-/** 保存背景图；传空串表示清除。超限 / 非图片返回空串（不写盘） */
-export function writePriceBg(dataUrl) {
-  if (!dataUrl) {
-    writeJSON(KEYS.PRICE_BG, '')
-    return ''
-  }
-  if (!isImageDataUrl(dataUrl) || dataUrl.length > MAX_BG_DATA_URL) return ''
-  writeJSON(KEYS.PRICE_BG, dataUrl)
-  return dataUrl
+/** 传空串清除。超限或非图片返回空串，存储失败返回 null。 */
+export function writePriceBg(dataUrl, gameId) {
+  if (dataUrl && (!isImageDataUrl(dataUrl) || dataUrl.length > MAX_BG_DATA_URL)) return ''
+  // 显式保存空串，避免清除后又回落到旧版全局图片。
+  return writePriceSetting(KEYS.PRICE_BG, dataUrl || '', gameId) ? dataUrl || '' : null
 }
 
 /**

@@ -76,11 +76,11 @@ test('设置页提供「备份全部数据」', () => {
   assert.equal(/backupAll/.test(read('src/views/AdminPage.vue')), false, '数据管理页不再有备份按钮')
 })
 
-test('每日汇报在控件右侧显示当前项目备注', () => {
+test('每日汇报选中项目后显示可编辑的备注行', () => {
   const sheet = read('src/components/ReportSheet.vue')
-  assert.match(sheet, /class="rp-note"/, '有备注展示位')
-  assert.match(sheet, /selectedTask\.note/, '读取当前选中项目的备注')
-  assert.match(sheet, /\.rp-note \{[\s\S]{0,200}text-overflow: ellipsis/, '过长时省略')
+  assert.match(sheet, /v-if="selectedTask"\s+class="rp-note-inp"\s+:value="selectedTask\.note/)
+  assert.match(sheet, /@change="setTaskNote\(\$event.target.value\)"/)
+  assert.match(sheet, /\.rp-toolbar\.has-task \.rp-toolbar-meta,[\s\S]{0,90}flex-basis: 100%/)
 })
 
 test('代肝记录只统计「整个托管周期已完成」的项目', () => {
@@ -113,9 +113,23 @@ test('蓝图列表显示备注列，且默认只展开第一个分组', () => {
   assert.match(bp, /next\[name\] = i > 0/, '除第一个组外全部收起')
 })
 
-test('所有侧边弹窗占页面一半宽度', () => {
+test('右侧抽屉统一从窗口中线展开，长表单固定标题与底部操作', () => {
   const css = read('src/assets/css/page-common.css')
-  assert.match(css, /\.modal-mask \.edit-popup \{[^}]*width: 50vw/, '侧边弹窗宽度 = 50vw')
+  assert.match(css, /\.modal-mask \.edit-popup \{[^}]*width: 50vw;/)
+  assert.doesNotMatch(css, /\.modal-mask \.edit-popup:is\([^)]+\) \{[^}]*\bwidth:/)
+  assert.match(css, /h4:first-child \{[^}]*position: sticky/)
+  assert.match(css, /\.edit-actions:last-child \{[^}]*position: sticky/)
+})
+
+test('主导航记忆展开偏好，价格目录支持定位和新增后聚焦', () => {
+  const app = read('src/App.vue')
+  assert.match(app, /readJSON\('tr-nav-expanded', false\)/)
+  assert.match(app, /writeJSON\('tr-nav-expanded', navExpanded.value\)/)
+  const admin = read('src/views/AdminPage.vue')
+  assert.match(admin, /v-model="query"/)
+  assert.match(admin, /jump\(navigation\[0\], true\)/)
+  assert.match(admin, /nextTick\(\(\) => jump\(\{ index: catIndex\(cat\), item: cat.items.length - 1/)
+  assert.match(admin, /input.select\(\)/)
 })
 
 test('续费窗口与详情窗口同一套版式', () => {

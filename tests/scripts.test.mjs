@@ -143,10 +143,12 @@ test('页面形态：左栏项目 + 右栏「模板 / 预览」两个框，抽�
   assert.match(page, /@click="pickProject\(activeGroup, s\)"/, '点项目只切换取值，不改文本')
   assert.equal(/filter\(s => s\.enabled/.test(page), false, '不按 enabled 过滤项目')
   assert.equal(/usableGames/.test(page), false, '不能用 usableGames')
-  assert.match(page, /grid-template-columns:\s*460px/, '左栏给足宽度')
-  // 左右两栏固定成同一个高度（不随内容伸缩），底边落在一条线上
+  assert.match(page, /grid-template-columns:\s*clamp\(300px, 32%, 460px\)/, '左栏随窗口调整')
+  assert.match(page, /v-model="projectFilter"/, '支持搜索分类和项目')
+  assert.match(page, /watch\(activeGameId, .*projectFilter.value = ''/, '切换游戏重置搜索')
+  // 两栏共同填满标题下方的剩余空间，不写死顶栏高度。
   assert.match(page, /align-items: stretch/, '两栏拉满同一行高')
-  assert.equal((page.match(/(?<![-\w])height: calc\(100vh - 160px\)/g) || []).length, 2, '左右固定高度相同')
+  assert.match(page, /\.sc-layout \{[^}]*flex: 1; min-height: 0; display: grid;/)
 
   // 右栏：模板（可写）+ 预览（只读），预览在上
   assert.match(page, /v-model="template"/, '模板框')
@@ -200,7 +202,7 @@ test('页面形态：左栏项目 + 右栏「模板 / 预览」两个框，抽�
 
   // 两个框：模板 textarea + 快捷按钮编辑弹窗（共两个 textarea）
   assert.equal((page.match(/<textarea/g) || []).length, 2, '模板 + 快捷按钮编辑，共两个 textarea')
-  // 两个文本框本体高度规则完全相同（字数统计条在文本框之外，不影响）
-  assert.equal((page.match(/min-height: 110px; max-height: 24vh/g) || []).length, 2,
-    '模板文本框与预览文本框用同一套高度')
+  assert.match(page, /\.sc-main \{[^}]*grid-template-rows: auto minmax\(172px, 1fr\)/, '多余空间给预览')
+  assert.match(page, /\.sc-preview \{[^}]*overflow: auto/, '长话术可滚动')
+  assert.match(page, /\.sc-editor \.sc-textarea \{[^}]*resize: vertical/, '模板可手动增高')
 })

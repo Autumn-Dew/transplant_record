@@ -12,8 +12,7 @@
 
     <!-- 主体：侧边栏 + 内容 -->
     <div class="rc-player-container">
-      <!-- 左侧窄侧边栏 -->
-      <div class="rc-sub-sidebar">
+      <nav class="rc-sub-sidebar" aria-label="主导航" :class="{ expanded: navExpanded }">
         <div class="rc-sub-func-group">
           <!-- 导航选中转换：工业橙标识条滑到当前页 -->
           <span class="mv-nav-indicator" :style="navIndicatorStyle"></span>
@@ -30,6 +29,7 @@
             <svg class="rc-sub-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <path :d="item.iconPath" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
+            <span v-if="navExpanded">{{ item.label }}</span>
           </button>
         </div>
 
@@ -37,6 +37,14 @@
           <div class="rc-sub-divider-wrapper">
             <div class="rc-sub-divider"></div>
           </div>
+          <button class="rc-sub-func-btn nav-expand" @click="toggleNavigation"
+            :aria-expanded="navExpanded" :title="navExpanded ? '收起导航' : '展开导航'">
+            <svg class="rc-sub-icon" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true">
+              <path d="M3 4H21V20H3Z M9 4V20" />
+              <path :d="navExpanded ? 'M17 9L14 12L17 15' : 'M14 9L17 12L14 15'" />
+            </svg>
+            <span v-if="navExpanded">收起导航</span>
+          </button>
           <button
             class="rc-sub-func-btn rc-theme-trigger"
             @click="toggleMode"
@@ -46,15 +54,17 @@
             <svg class="rc-sub-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <path :d="themeIcon" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
+            <span v-if="navExpanded">{{ isDark ? '浅色模式' : '深色模式' }}</span>
           </button>
           <button class="rc-sub-func-btn" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'" title="设置">
             <svg class="rc-sub-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" stroke-width="2"/>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke-width="2"/>
             </svg>
+            <span v-if="navExpanded">设置</span>
           </button>
         </div>
-      </div>
+      </nav>
 
       <!-- 右侧内容区：按页面语义使用不同转场语法 -->
       <div class="rc-player-content">
@@ -71,6 +81,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, provide, nextTick } from 'vue'
+import { readJSON, writeJSON } from '@/data/storage.js'
 import { useGlobalTheme } from '@/composables/useGlobalTheme'
 import { playClick, initHoverSound } from '@/utils/sound'
 import AccountPage from '@/views/AccountPage.vue'
@@ -80,7 +91,8 @@ import AddPage from '@/views/AddPage.vue'
 import PricePage from '@/views/PricePage.vue'
 import ReportPage from '@/views/ReportPage.vue'
 import AdminPage from '@/views/AdminPage.vue'
-import ResourceAtlasPage from '@/views/ResourceAtlasPage.vue'
+// 资源账簿暂不接入。恢复时同步放开导航项、页面映射和转场分支。
+// import ResourceAtlasPage from '@/views/ResourceAtlasPage.vue'
 import ScriptPage from '@/views/ScriptPage.vue'
 import SettingsPage from '@/views/SettingsPage.vue'
 
@@ -88,6 +100,12 @@ import SettingsPage from '@/views/SettingsPage.vue'
 const { themeClass, isDark, themeMode, setMode } = useGlobalTheme()
 function toggleMode() {
   setMode(themeMode.value === 'dark' ? 'light' : 'dark')
+}
+
+const navExpanded = ref(readJSON('tr-nav-expanded', false) === true)
+function toggleNavigation() {
+  navExpanded.value = !navExpanded.value
+  writeJSON('tr-nav-expanded', navExpanded.value)
 }
 
 const activeTab = ref('accounts')
@@ -133,25 +151,26 @@ const navItems = [
     label: '数据管理',
     iconPath: 'M12 2C7.6 2 4 3.3 4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5c0-1.7-3.6-3-8-3zM4 5c0 1.7 3.6 3 8 3s8-1.3 8-3M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   },
-  {
-    key: 'atlas',
-    label: '资源账簿',
-    iconPath: 'M4 19.5V6a2 2 0 012-2h9l5 5v10.5A2 2 0 0118 21H6a2 2 0 01-2-1.5zM15 4v5h5M8 13h8M8 17h5',
-  },
+  // {
+  //   key: 'atlas',
+  //   label: '资源账簿',
+  //   iconPath: 'M4 19.5V6a2 2 0 012-2h9l5 5v10.5A2 2 0 0118 21H6a2 2 0 01-2-1.5zM15 4v5h5M8 13h8M8 17h5',
+  // },
 ]
 
 // ── 页面转场：按页面语义选择动效语法（列表 / 表单 / 文档 / 低频）──
 const pageComponents = {
   accounts: AccountPage, blueprints: BlueprintPage, diary: WorkDiary,
   add: AddPage, prices: PricePage, scripts: ScriptPage, admin: AdminPage, settings: SettingsPage,
-  atlas: ResourceAtlasPage,
+  // atlas: ResourceAtlasPage,
 }
 const currentPage = computed(() => pageComponents[activeTab.value] || null)
 const pageTransition = computed(() => {
   const k = activeTab.value
   if (k === 'accounts' || k === 'scripts') return 'mv-page-list'
   if (k === 'add') return 'mv-page-form'
-  if (k === 'prices' || k === 'admin' || k === 'blueprints' || k === 'atlas') return 'mv-page-doc'
+  if (k === 'prices' || k === 'admin' || k === 'blueprints') return 'mv-page-doc'
+  // if (k === 'atlas') return 'mv-page-doc'
   return 'mv-page-quiet'
 })
 
@@ -171,7 +190,9 @@ function navigateToAdd(type) {
 provide('navigateToAdd', navigateToAdd)
 
 // 通用导航（供 boosting 页面的"返回"按钮使用）
-function navigateTo(tab) { activeTab.value = tab }
+function navigateTo(tab) {
+  if (tab === 'report' || Object.hasOwn(pageComponents, tab)) activeTab.value = tab
+}
 provide('navigateTo', navigateTo)
 
 // 当前激活的页面标识（供常驻页面在「被切回」时重播入场动效）
@@ -356,9 +377,18 @@ html, body, #app {
   stroke: currentColor; fill: none;
 }
 
+.rc-sub-sidebar.expanded { width: 148px; }
+.rc-sub-sidebar.expanded .rc-sub-func-btn {
+  width: calc(100% - 18px); padding: 0 12px; gap: 12px; justify-content: flex-start;
+  white-space: nowrap; font-size: 13px; font-family: inherit;
+}
+.rc-sub-sidebar.expanded .rc-sub-func-btn.active { font-weight: 800; }
+.rc-sub-sidebar .rc-sub-func-group { overflow-y: auto; min-height: 0; }
+.rc-sub-sidebar .rc-sub-bottom-group { flex: none; gap: 10px; padding-bottom: 0; }
+.rc-sub-sidebar .rc-sub-func-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 /* ── 内容区域 ── */
 .rc-player-content {
-  flex: 1; overflow: hidden; position: relative;
+  flex: 1; min-width: 0; overflow: hidden; position: relative;
 }
 /* 每日汇报常驻渲染时，转场仍需一个单子元素占位 */
 .rc-report-slot { height: 0; overflow: hidden; }

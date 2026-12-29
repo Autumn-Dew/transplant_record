@@ -1,75 +1,81 @@
 <template>
-  <div class="local-music" :class="{ entered: entered }">
+  <div class="local-music record-page" :class="{ entered: entered }">
     <div class="local-header">
       <div>
         <h2>{{ editingId ? '编辑记录' : '新增记录' }}</h2>
-        <p class="desc">{{ editingId ? '修改已有记录信息' : '添加新的代肝相关记录' }}</p>
+        <p class="desc">{{ editingId ? '修改已有记录信息' : '可从已有记录带入信息，也可以直接填写' }}</p>
       </div>
-    </div>
-
-    <!-- 类型选项卡 -->
-    <div class="local-toolbar" style="border-bottom:2px solid transparent">
-      <span class="view-tabs">
-        <span class="tl-entry-btn" :class="{ active: activeTab === 'tasks' }" @click="switchTab('tasks')">代肝代办</span>
-        <span class="tl-entry-btn" :class="{ active: activeTab === 'blueprints' }" @click="switchTab('blueprints')">蓝图记录</span>
+      <span class="view-tabs" role="group" aria-label="记录类型">
+        <button class="tl-entry-btn" :aria-pressed="activeTab === 'tasks'" :class="{ active: activeTab === 'tasks' }" @click="switchTab('tasks')">代肝代办</button>
+        <button class="tl-entry-btn" :aria-pressed="activeTab === 'blueprints'" :class="{ active: activeTab === 'blueprints' }" @click="switchTab('blueprints')">蓝图记录</button>
       </span>
     </div>
 
     <!-- 表单区域 -->
-    <div class="inline-edit">
+    <div class="inline-edit" @scroll="updateServicePanelPos">
       <!-- ========== 代肝代办表单 ========== -->
       <div class="edit-form" v-if="activeTab === 'tasks'">
-        <div class="form-section-title">老板信息</div>
-        <div class="form-row" v-if="!editingId">
-          <label>从已有选择</label>
-          <SelectBox style="flex:1;min-width:0" searchable search-placeholder="输入名字 / 账号筛选记录…" v-model="selectedTemplate" :options="templateOptions" placeholder="— 手动填写 —" @change="applyTemplate" />
-        </div>
-        <div class="form-row"><label>账号</label><input :type="showAccountInput ? 'text' : 'password'" v-model="taskForm.account" placeholder="11位手机号格式" /><button class="pwd-toggle" @click="showAccountInput = !showAccountInput">{{ showAccountInput ? '隐藏' : '显示' }}</button></div>
-        <div class="form-row"><label>游戏</label><SelectBox style="flex:1;min-width:0" v-model="taskForm.game" :options="gameOptions" /></div>
-        <div class="form-row"><label>服务项目</label><input v-model="taskForm.service" placeholder="选择或输入" /><button ref="serviceBtnRef" class="pwd-toggle svc-drop-btn" @click="toggleServicePanel">▾</button></div>
-        <div class="form-row"><label>状态</label><SelectBox style="flex:1;min-width:0" v-model="taskForm.status" :options="statusOptions" /></div>
-        <div class="form-row" v-if="Number(taskForm.status) === 2"><label>托管天数</label><input type="number" min="1" v-model.number="taskForm.hostDays" placeholder="如 20（留空按 1 天）" /><span class="form-hint" style="opacity:.55;font-size:11px;margin-left:6px">结束日 = 开始日 + 天数 − 1</span></div>
-        <div class="form-row"><label>备注</label><input v-model="taskForm.note" /></div>
-        <div class="form-row"><label>密码</label><input :type="showPasswordInput ? 'text' : 'password'" v-model="taskForm.password" placeholder="游戏密码" /><button class="pwd-toggle" @click="showPasswordInput = !showPasswordInput">{{ showPasswordInput ? '隐藏' : '显示' }}</button></div>
-
-        <div class="form-section-title">平台名称</div>
-        <div class="form-row"><label>微信</label><input v-model="taskForm.wechatName" placeholder="微信名" /></div>
-        <div class="form-row"><label>QQ</label><input v-model="taskForm.qqName" placeholder="QQ昵称" /></div>
-        <div class="form-row"><label>B站</label><input v-model="taskForm.bilibiliName" placeholder="B站用户名" /></div>
-        <div class="form-row"><label>小红书</label><input v-model="taskForm.xiaohongshuName" placeholder="小红书用户名" /></div>
-        <div class="form-row"><label>抖音</label><input v-model="taskForm.douyinName" placeholder="抖音用户名" /></div>
-        <div class="form-row"><label>优先显示</label><SelectBox style="flex:1;min-width:0" v-model="taskForm.preferredPlatform" :options="platformOptions" /></div>
-
-        <div class="form-section-title">费用信息</div>
-        <div class="form-row"><label>总收费</label><input type="number" v-model.number="taskForm.totalFee" /></div>
-        <div class="form-row"><label>实际收费</label><input type="number" v-model.number="taskForm.actualFee" /></div>
-        <div class="form-row"><label>延后收费</label><input type="number" v-model.number="taskForm.delayedFee" /></div>
-
+        <section class="record-group">
+          <h3><b aria-hidden="true">01</b>账号与服务</h3>
+          <div class="form-row" v-if="!editingId">
+            <label>从已有选择</label>
+            <SelectBox style="flex:1;min-width:0" searchable search-placeholder="输入名字 / 账号筛选记录…" v-model="selectedTemplate" :options="templateOptions" placeholder="— 手动填写 —" @change="applyTemplate" />
+          </div>
+          <div class="form-row"><label for="taskForm.account">账号</label><input id="taskForm.account" :type="showAccountInput ? 'text' : 'password'" v-model="taskForm.account" placeholder="11位手机号格式" /><button class="pwd-toggle" @click="showAccountInput = !showAccountInput">{{ showAccountInput ? '隐藏' : '显示' }}</button></div>
+          <div class="form-row"><label for="taskForm.password">密码</label><input id="taskForm.password" :type="showPasswordInput ? 'text' : 'password'" v-model="taskForm.password" placeholder="游戏密码" /><button class="pwd-toggle" @click="showPasswordInput = !showPasswordInput">{{ showPasswordInput ? '隐藏' : '显示' }}</button></div>
+          <div class="form-row"><label>游戏</label><SelectBox style="flex:1;min-width:0" v-model="taskForm.game" :options="gameOptions" /></div>
+          <div class="form-row"><label for="taskForm.service">服务项目</label><input id="taskForm.service" v-model="taskForm.service" placeholder="选择或输入" /><button ref="serviceBtnRef" aria-label="选择服务项目" :aria-expanded="servicePanelOpen" class="pwd-toggle svc-drop-btn" @click="toggleServicePanel">▾</button></div>
+          <div class="form-row"><label>状态</label><SelectBox style="flex:1;min-width:0" v-model="taskForm.status" :options="statusOptions" /></div>
+          <div class="form-row" v-if="Number(taskForm.status) === 2"><label for="taskForm.hostDays">托管天数</label><input id="taskForm.hostDays" type="number" min="1" v-model.number="taskForm.hostDays" placeholder="如 20（留空按 1 天）" /><span class="form-hint" >结束日 = 开始日 + 天数 − 1</span></div>
+          <div class="form-row"><label for="taskForm.note">备注</label><input id="taskForm.note" v-model="taskForm.note" /></div>
+        </section>
+        <section class="record-group">
+          <h3><b aria-hidden="true">02</b>平台昵称</h3>
+          <div class="form-row"><label for="taskForm.wechatName">微信</label><input id="taskForm.wechatName" v-model="taskForm.wechatName" placeholder="微信名" /></div>
+          <div class="form-row"><label for="taskForm.qqName">QQ</label><input id="taskForm.qqName" v-model="taskForm.qqName" placeholder="QQ昵称" /></div>
+          <div class="form-row"><label for="taskForm.bilibiliName">B站</label><input id="taskForm.bilibiliName" v-model="taskForm.bilibiliName" placeholder="B站用户名" /></div>
+          <div class="form-row"><label for="taskForm.xiaohongshuName">小红书</label><input id="taskForm.xiaohongshuName" v-model="taskForm.xiaohongshuName" placeholder="小红书用户名" /></div>
+          <div class="form-row"><label for="taskForm.douyinName">抖音</label><input id="taskForm.douyinName" v-model="taskForm.douyinName" placeholder="抖音用户名" /></div>
+          <div class="form-row"><label>优先显示</label><SelectBox style="flex:1;min-width:0" v-model="taskForm.preferredPlatform" :options="platformOptions" /></div>
+        </section>
+        <section class="record-group record-fees record-wide">
+          <h3><b aria-hidden="true">03</b>收费信息（元）</h3>
+          <div class="form-row"><label for="taskForm.totalFee">总收费</label><input id="taskForm.totalFee" type="number" v-model.number="taskForm.totalFee" /></div>
+          <div class="form-row"><label for="taskForm.actualFee">实际收费</label><input id="taskForm.actualFee" type="number" v-model.number="taskForm.actualFee" /></div>
+          <div class="form-row"><label for="taskForm.delayedFee">延后收费</label><input id="taskForm.delayedFee" type="number" v-model.number="taskForm.delayedFee" /></div>
+        </section>
         <div class="edit-actions">
+          <small role="status">{{ cfm.titleOf('save-task', editingId ? '保存' : '添加') }}</small>
           <button class="cancel-btn" @click="cancelEdit">取消</button>
           <button class="save-btn" :style="cfm.styleOf('save-task')" :title="cfm.titleOf('save-task', editingId ? '保存' : '添加')" @click="saveTask">{{ editingId ? '保存' : '添加' }}</button>
         </div>
       </div>
 
-      <!-- ========== 蓝图表单 ========== -->
       <div class="edit-form" v-if="activeTab === 'blueprints'">
-        <div class="form-row" v-if="!editingId">
-          <label>从已有选择</label>
-          <SelectBox style="flex:1;min-width:0" v-model="selectedBlueprint" :options="blueprintTemplateOptions" placeholder="— 手动填写 —" @change="applyBlueprintTemplate" />
-        </div>
-        <div class="form-row"><label>分组</label><input v-model="blueprintForm.group" placeholder="未分组" list="add-bp-groups" />
-          <datalist id="add-bp-groups"><option v-for="g in blueprintGroups" :key="g" :value="g" /></datalist>
-        </div>
-        <div class="form-row"><label>蓝图码</label><input v-model="blueprintForm.code" class="mono-input" /></div>
-        <div class="form-row"><label>名称</label><input v-model="blueprintForm.name" /></div>
-        <div class="form-row"><label>占地</label><input v-model="blueprintForm.land" /></div>
-        <div class="form-row"><label>产物</label><input v-model="blueprintForm.products" /></div>
-        <div class="form-row"><label>蓝图来源</label><input v-model="blueprintForm.source" /></div>
-        <div class="form-row"><label>备注</label><input v-model="blueprintForm.note" placeholder="备注（如：材料消耗 / 注意事项）" /></div>
-        <div class="form-row"><label>颜色</label>
-          <ColorPicker v-model="blueprintForm.color" />
-        </div>
+        <section class="record-group">
+          <h3><b aria-hidden="true">01</b>蓝图信息</h3>
+          <div class="form-row" v-if="!editingId">
+            <label>从已有选择</label>
+            <SelectBox style="flex:1;min-width:0" searchable search-placeholder="搜索已有蓝图" v-model="selectedBlueprint" :options="blueprintTemplateOptions" placeholder="— 手动填写 —" @change="applyBlueprintTemplate" />
+          </div>
+          <div class="form-row"><label for="blueprintForm.group">分组</label><input id="blueprintForm.group" v-model="blueprintForm.group" placeholder="未分组" list="add-bp-groups" />
+            <datalist id="add-bp-groups"><option v-for="g in blueprintGroups" :key="g" :value="g" /></datalist>
+          </div>
+          <div class="form-row"><label for="blueprintForm.name">名称</label><input id="blueprintForm.name" v-model="blueprintForm.name" /></div>
+          <div class="form-row"><label for="blueprintForm.code">蓝图码</label><input id="blueprintForm.code" v-model="blueprintForm.code" class="mono-input" /></div>
+          <div class="form-row"><label>颜色</label>
+            <ColorPicker v-model="blueprintForm.color" />
+          </div>
+        </section>
+        <section class="record-group">
+          <h3><b aria-hidden="true">02</b>生产与来源</h3>
+          <div class="form-row"><label for="blueprintForm.land">占地</label><input id="blueprintForm.land" v-model="blueprintForm.land" /></div>
+          <div class="form-row"><label for="blueprintForm.products">产物</label><input id="blueprintForm.products" v-model="blueprintForm.products" /></div>
+          <div class="form-row"><label for="blueprintForm.source">蓝图来源</label><input id="blueprintForm.source" v-model="blueprintForm.source" /></div>
+          <div class="form-row"><label for="blueprintForm.note">备注</label><input id="blueprintForm.note" v-model="blueprintForm.note" placeholder="备注（如：材料消耗 / 注意事项）" /></div>
+        </section>
         <div class="edit-actions">
+          <small role="status">{{ cfm.titleOf('save-blueprint', editingId ? '保存' : '添加') }}</small>
           <button class="cancel-btn" @click="cancelEdit">取消</button>
           <button class="save-btn" :style="cfm.styleOf('save-blueprint')" :title="cfm.titleOf('save-blueprint', editingId ? '保存' : '添加')" @click="saveBlueprint">{{ editingId ? '保存' : '添加' }}</button>
         </div>
@@ -240,12 +246,12 @@ const serviceBtnRef = ref(null)
 const servicePanelStyle = ref({})
 function updateServicePanelPos() {
   const el = serviceBtnRef.value
-  if (!el) return
+  if (!el || !servicePanelOpen.value) return
   const r = el.getBoundingClientRect()
   const h = Math.min(240, serviceOptions.value.length * 28 + 8)
   let top = r.bottom + 2
   if (top + h > window.innerHeight) top = Math.max(4, r.top - h - 2)
-  const w = Math.max(r.width, 140)
+  const w = r.right - el.previousElementSibling.getBoundingClientRect().left
   let left = r.right - w
   if (left < 4) left = 4
   servicePanelStyle.value = { position: 'fixed', top: top + 'px', left: left + 'px', width: w + 'px', maxHeight: '240px' }
@@ -457,7 +463,12 @@ function cancelEdit() {
   clearEdit()
   resetForms()
 }
-function onKeydown(e) { if (e.key === 'Escape') cancelEdit() }
+function onKeydown(e) {
+  if (e.key !== 'Escape') return
+  if (servicePanelOpen.value) { servicePanelOpen.value = false; return }
+  if (renewal.value) { cancelRenewal(); return }
+  cancelEdit()
+}
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 onMounted(() => document.addEventListener('click', onSvcDocClick))
@@ -466,4 +477,34 @@ onUnmounted(() => document.removeEventListener('click', onSvcDocClick))
 
 <style scoped>
 .svc-drop-btn { padding: 0 16px; font-size: 16px; }
+.record-page { display: flex; flex-direction: column; }
+.record-page .view-tabs { flex: none; }
+.record-page .inline-edit { padding: 0; min-height: 0; background: transparent; overflow: auto; scrollbar-width: thin; }
+.record-page .edit-form { margin: 0 auto; width: min(100%, 1240px); padding: 18px var(--page-gutter) 0; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.record-group { min-width: 0; background: var(--bg-primary); border: 1px solid var(--border-color); padding: 0 18px 16px; display: flex; flex-direction: column; gap: 10px; }
+.record-group h3 { margin: 0 -18px 4px; padding: 10px 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border-color); font-size: 14px; background: var(--bg-secondary); }
+.record-group h3 b { font: 700 12px var(--font-mono); padding: 2px 5px; color: var(--btn-hover-text); background: var(--btn-hover-bg); }
+.record-group .form-row { min-width: 0; min-height: 32px; }
+.record-group .form-row label { width: 76px; opacity: 1; font-weight: 500; font-size: 13px; font-family: inherit; }
+.record-group .form-row input, .record-group .form-row :deep(.sb-trigger), .record-group .pwd-toggle { height: 32px; min-width: 0; font-size: 13px; }
+.record-group .form-row input { padding-inline: 9px; scroll-margin-block: 70px; }
+.record-group .form-row:focus-within label { font-weight: 800; }
+.record-group .form-row input:focus { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+.record-group .form-hint { font-size: 12px; opacity: .75; }
+.record-wide { grid-column: 1 / -1; }
+.record-fees { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); column-gap: 24px; }
+.record-fees h3 { grid-column: 1/-1; }
+.record-fees input { font-variant-numeric: tabular-nums; }
+.record-page .edit-actions { position: sticky; bottom: 0; z-index: 3; margin: 0; padding: 12px 0 16px; justify-content: flex-end; align-items: center; background: var(--bg-primary); border-top: 1px solid var(--border-color); }
+.record-page .edit-actions button { flex: 0 0 128px; min-height: 36px; }
+.record-page .edit-actions small { margin-right: auto; font-size: 12px; }
+@media (max-width: 990px) {
+  .record-page .edit-form { grid-template-columns: minmax(0,1fr); }
+  .record-fees { display: flex; }
+}
+@media (max-height: 860px) {
+  .record-page .edit-form { gap: 14px; padding-top: 16px; }
+  .record-group { row-gap: 8px; padding-bottom: 12px; }
+  .record-group h3 { padding-block: 7px; margin-bottom: 2px; }
+}
 </style>

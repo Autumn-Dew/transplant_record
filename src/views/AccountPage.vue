@@ -23,31 +23,32 @@
     <!-- 列表视图 -->
     <div>
       <!-- Toolbar -->
-      <div class="local-toolbar">
+      <div class="local-toolbar list-toolbar">
         <button class="rc-global-btn" @click="handleAdd">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
           <span>新增</span>
         </button>
-        <span class="view-tabs view-switch">
-          <span class="tl-entry-btn" :class="{ active: view === 'all' }" @click="view = 'all'">全部</span>
-          <span class="tl-entry-btn" :class="{ active: view === 'todo' }" @click="view = 'todo'">代办</span>
+        <span class="view-tabs view-switch" role="group" aria-label="代办范围">
+          <button class="tl-entry-btn" :aria-pressed="view === 'all'" :class="{ active: view === 'all' }" @click="view = 'all'">全部</button>
+          <button class="tl-entry-btn" :aria-pressed="view === 'todo'" :class="{ active: view === 'todo' }" @click="view = 'todo'">代办</button>
           <!-- 已结束：已归档 / 已取消 / 已完成的记录在这里，便于查看并清理 -->
-          <span class="tl-entry-btn" :class="{ active: view === 'closed' }" @click="view = 'closed'">已结束</span>
+          <button class="tl-entry-btn" :aria-pressed="view === 'closed'" :class="{ active: view === 'closed' }" @click="view = 'closed'">已结束</button>
         </span>
-        <span class="view-tabs">
-          <span class="tl-entry-btn" :class="{ active: sortMode === 'hosting' }" @click="setSortMode('hosting')">托管</span>
-          <span class="tl-entry-btn" :class="{ active: sortMode === 'time' }" @click="setSortMode('time')">时间</span>
-          <span class="tl-entry-btn" :class="{ active: sortMode === 'fee' }" @click="setSortMode('fee')">金额</span>
-          <span class="tl-entry-btn" :class="{ active: sortMode === 'game' }" @click="setSortMode('game')">游戏</span>
+        <span class="sort-caption">排序</span>
+        <span class="view-tabs" role="group" aria-label="记录排序">
+          <button class="tl-entry-btn" :aria-pressed="sortMode === 'hosting'" :class="{ active: sortMode === 'hosting' }" @click="setSortMode('hosting')">托管</button>
+          <button class="tl-entry-btn" :aria-pressed="sortMode === 'time'" :class="{ active: sortMode === 'time' }" @click="setSortMode('time')">时间</button>
+          <button class="tl-entry-btn" :aria-pressed="sortMode === 'fee'" :class="{ active: sortMode === 'fee' }" @click="setSortMode('fee')">金额</button>
+          <button class="tl-entry-btn" :aria-pressed="sortMode === 'game'" :class="{ active: sortMode === 'game' }" @click="setSortMode('game')">游戏</button>
         </span>
         <label class="select-limit-box" title="最多可同时选中的记录数">
-          <span>选中</span>
+          <span>多选上限</span>
           <input type="number" min="1" v-model.number="selectLimit" />
         </label>
         <div class="toolbar-spacer"></div>
         <div class="search-box">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8" stroke-width="2"/><path d="M21 21l-4.35-4.35" stroke-width="2"/></svg>
-          <input v-model="searchQuery" type="text" placeholder="搜索…" class="search-input" />
+          <input v-model="searchQuery" type="text" placeholder="搜索昵称、账号、游戏或服务" class="search-input" />
           <button v-if="searchQuery" class="search-clear" @click="searchQuery = ''">×</button>
         </div>
       </div>
@@ -64,11 +65,16 @@
       <!-- 游戏筛选 -->
       <div class="folder-strip" v-if="view === 'all' && gameChips.length > 1">
         <span class="folder-chip" :class="{ active: gameFilter === '' }" @click="gameFilter = ''">全部 <span class="folder-count">{{ activeRecords.length }}</span></span>
-        <span v-for="chip in gameChips" :key="chip.name" class="folder-chip" :class="{ active: gameFilter === chip.name }" @click="gameFilter = chip.name">{{ chip.name }} <span class="folder-count">{{ chip.count }}</span></span>
+        <button v-for="chip in gameChips" :key="chip.id" class="folder-chip" :class="{ active: gameFilter === chip.id }" :aria-pressed="gameFilter === chip.id" @click="gameFilter = chip.id">{{ chip.name }} <span class="folder-count">{{ chip.count }}</span></button>
       </div>
 
       <!-- 数据列表 -->
-      <div class="song-list" :key="listKey" v-if="view === 'all' || view === 'todo' || view === 'closed'">
+      <div class="song-list record-list account-list" :class="{ 'with-fee': sortMode === 'fee' }" :key="listKey" v-if="view === 'all' || view === 'todo' || view === 'closed'">
+        <div v-if="visibleRecords.length" class="record-columns">
+          <span>昵称 / 账号</span><span>游戏</span><span>服务项目</span><span>状态 / 进度</span>
+          <span>备注</span><span class="amount" v-if="sortMode === 'fee'">总收费</span>
+          <span>创建时间</span><span>操作</span>
+        </div>
         <div
           v-for="(item, idx) in visibleRecords"
           :key="item.id"
@@ -78,14 +84,14 @@
           @click="toggleSelect(item.id)"
         >
           <div class="song-info">
-            <div class="song-name">{{ getDisplayName(item) || '未命名' }}</div>
+            <div class="song-name" :title="getDisplayName(item)">{{ getDisplayName(item) || '未命名' }}</div>
             <div class="song-artist">{{ maskAccount(item.account) || '无账号' }}</div>
           </div>
 
-          <div class="col-fixed">{{ item.gameName || item.game || '—' }}</div>
+          <div class="col-fixed" :title="gameLabel(item)">{{ gameLabel(item) }}</div>
 
           <div class="col-fixed">
-            <span v-if="item.service">{{ item.service }}</span>
+            <span v-if="item.service" :title="item.service">{{ item.service }}</span>
             <span class="fee-dim" v-else>—</span>
           </div>
 
@@ -113,7 +119,7 @@
 
           <div class="col-fixed col-note" :title="item.note">{{ item.note || '—' }}</div>
 
-          <div class="col-fixed" v-if="sortMode === 'fee'">
+          <div class="col-fixed amount" v-if="sortMode === 'fee'">
             <span v-if="item.totalFee">¥{{ item.totalFee }}</span>
             <span class="fee-dim" v-else>—</span>
           </div>
@@ -211,6 +217,8 @@ const { startAdd } = useEditState()
 
 // 下拉选项：游戏来自「游戏管理」目录（新增游戏后自动出现）
 const gameOptions = computed(() => buildGameOptions(gamesRepo.state.value))
+const gameNames = computed(() => new Map(gameOptions.value.map(g => [g.value, g.label])))
+const gameLabel = r => r.gameName || gameNames.value.get(r.game) || r.game || '—'
 const platformOptions = PLATFORM_OPTIONS
 
 // ══════ 入场动画（统一节奏见 composables/usePageEnter）══════
@@ -368,13 +376,16 @@ const filteredRecords = computed(() => {
       (getDisplayName(r) || '').toLowerCase().includes(q) ||
       (r.account || '').toLowerCase().includes(q) ||
       (r.game || '').toLowerCase().includes(q) ||
+      gameLabel(r).toLowerCase().includes(q) ||
       String(r.service ?? '').includes(q) ||
       (r.note || '').toLowerCase().includes(q) ||
       (r.wechatName || '').toLowerCase().includes(q) ||
       (r.qqName || '').toLowerCase().includes(q)
     ))
   }
-  if (gameFilter.value) list = list.filter(r => r.game === gameFilter.value)
+  if (view.value === 'all' && gameFilter.value && gameChips.value.length > 1 && gameChips.value.some(c => c.id === gameFilter.value)) {
+    list = list.filter(r => r.game === gameFilter.value)
+  }
   // 排序：灰显项（待激活 / 今日已确认）永远沉底，其余按所选排序方式
   list = [...list].sort((a, b) => {
     const da = isGrayed(a) ? 1 : 0
@@ -390,8 +401,12 @@ const filteredRecords = computed(() => {
 
 const gameChips = computed(() => {
   const map = new Map()
-  activeRecords.value.forEach(r => { if (r.game) map.set(r.game, (map.get(r.game) || 0) + 1) })
-  return [...map.entries()].map(([name, count]) => ({ name, count }))
+  for (const r of activeRecords.value) {
+    if (!r.game) continue
+    if (!map.has(r.game)) map.set(r.game, { id: r.game, name: gameLabel(r), count: 0 })
+    map.get(r.game).count++
+  }
+  return [...map.values()]
 })
 
 // ══════ 统计 ══════
@@ -578,10 +593,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .today-wrap { padding: 0 12px 16px; }
 .view-switch { margin-right: 4px; }
 
-.col-time { opacity: 0.6; font-size: 11px; }
-.col-note { opacity: 0.5; flex: 1.8; }        /* 备注占更宽 */
-.song-info { flex: 0.9; }                      /* 名称 / 账号收窄，把空间让给备注 */
-.song-actions { margin-left: 4px; flex-shrink: 0; }
+.account-list {
+  --account-start: minmax(112px, 1.1fr) minmax(78px, .9fr) minmax(92px, 1.15fr) minmax(124px, 1fr) minmax(80px, 1.5fr);
+  --record-columns: var(--account-start) 138px 136px;
+}
+.account-list.with-fee { --record-columns: var(--account-start) minmax(74px, .7fr) 138px 136px; }
+.col-time, .col-note { opacity: .8; }
 .fee-main { font-size: 13px; font-weight: 700; }
 .fee-sub { opacity: 0.7; font-size: 11px; }
 .fee-dim { opacity: 0.35; }

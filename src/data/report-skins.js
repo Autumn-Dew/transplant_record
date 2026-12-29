@@ -29,6 +29,9 @@
  */
 
 import { readJSON, writeJSON } from './storage.js'
+import { agentExample } from './skin-agent-guide.js'
+import { posterBackground, posterGuide } from './poster-art.js'
+import { normalizeLook } from '../domain/canvas-appearance.js'
 
 const SKIN_KEY = 'tr-report-skins'
 const MAX_SKINS = 40
@@ -50,17 +53,87 @@ export const SKIN_CSS_VARS = [
   '--rt-row-rule', '--rt-row-alt', '--rt-img-edge', '--rt-btn-edge', '--rt-btn-on-bg', '--rt-btn-on-fg',
 ]
 
-/**
- * 皮肤包示例 —— 外观面板「下载示例」直接产出，交给别的 agent 照着改即可。
- *
- * 两条默认约定（**只是默认值，不是强制**，作者想改随时改）：
- *   · --rt-title-bg 默认 transparent：标题栏不带背景色
- *   · 不在 .rp-title-row 上写 box-shadow：标题栏下方没有粗线
- *
- * background.css 里的 ::before / ::after 会在注入时被压到 z-index: 0（保住标题栏和
- * 游戏页签不被背景盖住），所以可以直接用伪元素铺满画布。
- */
-export function buildSkinExample() {
+export const REPORT_SKIN_GUIDE = {
+  __画布结构: [
+    '.rp-wrap                 画布本体：宽 920px、内边距 24px，position: relative —— 伪元素以它为基准，可以铺满整张画布',
+    '└ .rp-inner              内容层：z-index 3，永远压在背景之上；主题不要动它的定位',
+    '  ├ .rp-zones             画布背景图分区层（系统自带，透明度由用户在「画布背景图」里调）',
+    '  └ .rp-content           正文层：z-index 1',
+    '    ├ .rp-title-row       标题行：z-index 2，主题提过层级，皮肤装饰盖不住它',
+    '    │ ├ .rp-title         汇报标题（用户可编辑的文本）',
+    '    │ ├ .rp-author-box    汇报人：.rp-author-label 小标签 + .rp-author-name 名字',
+    '    │ └ .rp-game-tabs     游戏页签：button，当前游戏带 .active',
+    '    ├ .rp-meta            托管信息栏：托管项目下拉 + 「第 X / Y 天（起—止）」',
+    '    └ .rp-card-flow       卡片流：flex-wrap，卡片间距 10px',
+    '      └ .rp-card          卡片：.rp-half 半宽（并排两张） / .rp-full 整行',
+    '        ├ .rp-card-head   卡片标题（每日 / 每周 / 今日获取资源 / 明日计划 …）',
+    '        ├ .rp-card-body   卡片正文',
+    '        │ ├ .rp-tasks          任务块容器',
+    '        │ │ └ .rp-task-row.rp-task-grid   一行任务',
+    '        │ │   ├ .rp-task-label   任务名',
+    '        │ │   ├ .rp-inp          输入框：.rp-cell-wide 宽格 / .rp-num 数字 / .rp-date-sm 日期',
+    '        │ │   ├ .rp-countdown    倒计时：.rp-cd-inp + .rp-cd-unit',
+    '        │ │   └ .rp-radio        单选：.rp-radio-box 是自绘的方块',
+    '        │ ├ .rp-res-row        资源行：.rp-res-name + 两个 .rp-inp',
+    '        │ ├ .rp-lines          明日计划 / 备注（多行文本）',
+    '        │ ├ .rp-progress       工具栏上的完成度（.rp-progress-bar / .rp-progress-seg）',
+    '        │ └ .rp-images         截图：.rp-img-wrap > .rp-img',
+    '        └ .rp-no-export    导出图片时隐藏的元素（屏幕提示 / 快捷按钮），别给它们做可见设计',
+  ],
+  __变量: {
+    '--rt-canvas': '画布兜底色，主题缩略图也用它',
+    '--rt-ink': '正文文字色',
+    '--rt-ink-dim': '次要文字（标签 / 单位 / 说明）',
+    '--rt-title-bg': '标题行底色默认 transparent，保留字后画布纹理',
+    '--rt-title-fg': '标题行文字色',
+    '--rt-tab-edge': '游戏页签描边色',
+    '--rt-tab-fg': '游戏页签文字色（未选中）',
+    '--rt-tab-on-bg': '当前游戏页签的底色',
+    '--rt-tab-on-fg': '当前游戏页签的文字色',
+    '--rt-card-bg': '卡片底色（可半透明，会透出画布背景）',
+    '--rt-card-edge': '卡片边框色',
+    '--rt-head-bg': '卡片标题栏底色',
+    '--rt-head-fg': '卡片标题栏文字色',
+    '--rt-head-rule': '卡片标题栏下方的细分隔线',
+    '--rt-meta-bg': '托管信息栏底色',
+    '--rt-meta-fg': '托管信息栏文字色',
+    '--rt-meta-edge': '托管信息栏边框色',
+    '--rt-meta-bar': '托管信息栏左侧色条',
+    '--rt-inp-bg': '输入框底色',
+    '--rt-inp-fg': '输入框文字色',
+    '--rt-inp-edge': '输入框边框色',
+    '--rt-radio': '单选方块描边色',
+    '--rt-radio-checked': '单选选中色',
+    '--rt-accent': '强调色（勾选 / 高亮 / 小标记）',
+    '--rt-row-rule': '任务行之间的分隔线',
+    '--rt-row-alt': '任务行隔行底色（不想隔行就写 transparent）',
+    '--rt-img-edge': '截图边框色',
+    '--rt-btn-edge': '按钮描边色',
+    '--rt-btn-on-bg': '激活按钮底色',
+    '--rt-btn-on-fg': '激活按钮文字色',
+  },
+  __安全边界: [
+    '可以改：颜色、边框、字体、字重、字距、背景、伪元素装饰（不占布局的）。',
+    '圆角和字号由自定义面板的部件样式设置，字号过大会使长文字换行。',
+    '不要改：宽高 / padding / margin —— 画布要按固定尺寸导出图片，改尺寸会撑破分页。',
+    '不要用：position: fixed、position: sticky、transform: scale、zoom —— 导出时会错位。',
+    '伪元素：写 :scope::before / :scope::after（= 画布上）最安全，注入时系统会把背景皮肤的伪元素压到 z-index: 0；',
+    '        写在子元素上（如 .rp-card::before）也可以，但记得它落在内容层里，不要盖住文字。',
+    '选择器：直接写 :scope { ... } 或 .rp-card-head { ... }，系统会自动加作用域前缀（双类提高权重）。',
+    '可以顺手做的三件事：卡片头加左侧色条（box-shadow: inset 3px 0 0 var(--rt-accent)）、',
+    '任务行隔行（.rp-task-row:nth-child(even) { background: var(--rt-row-alt); }）、信息栏用 --rt-meta-bar 收边。',
+  ],
+  __约定: [
+    'theme.css 只改颜色 / 边框 / 字型 / 细线，不要改尺寸与布局（导出尺寸是固定的）。',
+    '标题行、主标题、汇报人区域保持透明，允许装饰从字后穿过。标题为弹性容器，单独铺底也会遮住整段留白。',
+    '标题栏下方的粗线来自 .rp-title-row 的 box-shadow，默认不写就没有。',
+    'background.css 的 ::before / ::after 会被压到 z-index: 0，不会盖住标题栏与游戏页签。',
+    '主题类名与背景类名由系统自动加作用域，css 里直接写 :scope { ... } 或 .rp-card-head { ... } 即可。',
+  ],
+}
+
+/** 独立的望海海报预设。 */
+export function buildReportPoster() {
   const themeCss = [
     '/* 内容皮肤：只改颜色 / 边框 / 字型 / 字距，别写尺寸与布局 */',
     '/*',
@@ -81,142 +154,83 @@ export function buildSkinExample() {
     ' *   .rp-no-export               导出时隐藏，别做可见设计',
     ' */',
     ':scope {',
-    '  --rt-canvas: #0b1220;',
-    '  --rt-ink: #e8eef7;',
-    '  --rt-ink-dim: rgba(232, 238, 247, 0.55);',
-    '  /* 标题栏默认不带背景色；想要底色就改成颜色或渐变 */',
-    '  --rt-title-bg: transparent;',
-    '  --rt-title-fg: #e8eef7;',
-    '  --rt-tab-edge: rgba(232, 238, 247, 0.35);',
-    '  --rt-tab-fg: #e8eef7;',
-    '  --rt-tab-on-bg: #4da3ff;',
-    '  --rt-tab-on-fg: #0b1220;',
-    '  --rt-card-bg: rgba(255, 255, 255, 0.04);',
-    '  --rt-card-edge: rgba(232, 238, 247, 0.16);',
-    '  --rt-head-bg: #142033;',
-    '  --rt-head-fg: #e8eef7;',
-    '  --rt-head-rule: rgba(77, 163, 255, 0.45);',
-    '  --rt-meta-bg: #0f1a2b;',
-    '  --rt-meta-fg: #e8eef7;',
-    '  --rt-meta-edge: rgba(232, 238, 247, 0.16);',
-    '  --rt-meta-bar: #4da3ff;',
-    '  --rt-inp-bg: #101c2e;',
-    '  --rt-inp-fg: #e8eef7;',
-    '  --rt-inp-edge: rgba(232, 238, 247, 0.22);',
-    '  --rt-radio: #8fa4bd;',
-    '  --rt-radio-checked: #4da3ff;',
-    '  --rt-accent: #4da3ff;',
-    '  --rt-row-rule: rgba(232, 238, 247, 0.12);',
-    '  --rt-row-alt: rgba(255, 255, 255, 0.02);',
-    '  --rt-img-edge: rgba(232, 238, 247, 0.2);',
-    '  --rt-btn-edge: rgba(232, 238, 247, 0.25);',
-    '  --rt-btn-on-bg: #4da3ff;',
-    '  --rt-btn-on-fg: #0b1220;',
-    '}',
-    '/* 想给标题栏加东西时再写，例如底部细线：',
-    '    .rp-title-row { box-shadow: inset 0 -2px 0 rgba(232, 238, 247, 0.25); } */',
+    `  --rt-canvas: #0b2236;
+  --rt-ink: #e4f2ec;
+  --rt-ink-dim: #aecac9;
+  --rt-title-bg: transparent;
+  --rt-title-fg: #fff5d9;
+  --rt-tab-edge: #83aaa9;
+  --rt-tab-fg: #e4f2ec;
+  --rt-tab-on-bg: #ffcf82;
+  --rt-tab-on-fg: #0b2236;
+  --rt-card-bg: #102e40;
+  --rt-card-edge: #376171;
+  --rt-head-bg: #194456;
+  --rt-head-fg: #fff1d1;
+  --rt-head-rule: #316274;
+  --rt-meta-bg: #0b2236;
+  --rt-meta-fg: #fff1d1;
+  --rt-meta-edge: #47727a;
+  --rt-meta-bar: #ffcf82;
+  --rt-inp-bg: #0b2637;
+  --rt-inp-fg: #e6f4ed;
+  --rt-inp-edge: #406573;
+  --rt-radio: #a6caca;
+  --rt-radio-checked: #ffcf82;
+  --rt-accent: #ffcf82;
+  --rt-row-rule: #284859;
+  --rt-row-alt: #143547;
+  --rt-img-edge: #598987;
+  --rt-btn-edge: #83aaa9;
+  --rt-btn-on-bg: #ffcf82;
+  --rt-btn-on-fg: #0b2236;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+.rp-title { font-family: "SimSun", "Songti SC", serif; text-shadow: 0 1px 4px #081b2c; }
+.rp-author-name, .rp-game-tabs button:not(.active) { background: #0b2236; }
+.rp-author-label { color: #fff1d1; }
+.rp-card-head {
+  font-family: "SimSun", "Songti SC", serif;
+  box-shadow: inset 3px 0 var(--rt-accent);
+  background-image: linear-gradient(112deg,transparent 0%,transparent 77%,rgba(142,208,194,.07) 77%,rgba(142,208,194,.07) 80%,transparent 80%,transparent 82%,rgba(142,208,194,.07) 82%);
+}
+.rp-card-head::after { white-space: nowrap; margin-left: auto; color: #b3d3cb; font: 11px Consolas, monospace; letter-spacing: 2px; }
+[data-kind="daily"] .rp-card-head::after { content: "01   /   DAILY"; }
+[data-kind="weekly"] .rp-card-head::after { content: "02   /   WEEKLY"; }
+[data-kind="resources"] .rp-card-head::after { content: "03   /   STOCK"; }
+[data-kind="plan"] .rp-card-head::after { content: "04   /   PLAN"; }
+[data-kind="note"] .rp-card-head::after { content: "05   /   NOTES"; }
+[data-kind="shots"] .rp-card-head::after { content: "06   /   GALLERY"; }
+.rp-task-row:nth-child(odd) { background: transparent; }
+.rp-radio { opacity: .78; }
+.rp-radio input:checked + .rp-radio-box { border-color: var(--rt-accent); }
+.rp-radio input:checked + .rp-radio-box::after { background: var(--rt-accent); }
+.rp-inp::placeholder { color: #9ab8bd; }
+.rp-lines { color: var(--rt-ink); }
+.rp-meta { font-variant-numeric: tabular-nums; }
+.rp-img { border-color: var(--rt-img-edge); }`,
   ].join('\n')
-  const bgCss = [
-    '/* 画布底层：只负责底色与底纹，标题栏 / 卡片的内边距也由它铺底 */',
-    ':scope {',
-    '  background-color: #0b1220;',
-    '  background-image:',
-    '    radial-gradient(120% 80% at 85% 0%, rgba(77, 163, 255, 0.22) 0, transparent 60%),',
-    '    linear-gradient(180deg, #0b1220 0%, #0a1526 100%);',
-    '  background-repeat: no-repeat;',
-    '}',
-    '/* ::before / ::after 会被自动压到 z-index: 0，可以放心用来铺满画布，',
-    '   它盖不到标题栏和游戏页签。 */',
-  ].join('\n')
+  const bgCss = posterBackground(true)
 
   return {
     type: 'transplant-report-skin',
     version: 1,
-    name: '示例皮肤 · 夜航',
-    __说明: '把 theme.css / background.css 改一改就能用。导入入口：每日汇报 → 外观 → 导入皮肤。带 __ 前缀的字段系统不读取，是写给作者 / 别的 agent 看的说明，可以删。',
-    __画布结构: [
-      '.rp-wrap                 画布本体：宽 920px、内边距 24px，position: relative —— 伪元素以它为基准，可以铺满整张画布',
-      '└ .rp-inner              内容层：z-index 3，永远压在背景之上；主题不要动它的定位',
-      '  ├ .rp-zones             画布背景图分区层（系统自带，透明度由用户在「画布背景图」里调）',
-      '  └ .rp-content           正文层：z-index 1',
-      '    ├ .rp-title-row       标题行：z-index 2，主题提过层级，皮肤装饰盖不住它',
-      '    │ ├ .rp-title         汇报标题（用户可编辑的文本）',
-      '    │ ├ .rp-author-box    汇报人：.rp-author-label 小标签 + .rp-author-name 名字',
-      '    │ └ .rp-game-tabs     游戏页签：button，当前游戏带 .active',
-      '    ├ .rp-meta            托管信息栏：托管项目下拉 + 「第 X / Y 天（起—止）」',
-      '    └ .rp-card-flow       卡片流：flex-wrap，卡片间距 10px',
-      '      └ .rp-card          卡片：.rp-half 半宽（并排两张） / .rp-full 整行',
-      '        ├ .rp-card-head   卡片标题（每日 / 每周 / 今日获取资源 / 明日计划 …）',
-      '        ├ .rp-card-body   卡片正文',
-      '        │ ├ .rp-tasks          任务块容器',
-      '        │ │ └ .rp-task-row.rp-task-grid   一行任务',
-      '        │ │   ├ .rp-task-label   任务名',
-      '        │ │   ├ .rp-inp          输入框：.rp-cell-wide 宽格 / .rp-num 数字 / .rp-date-sm 日期',
-      '        │ │   ├ .rp-countdown    倒计时：.rp-cd-inp + .rp-cd-unit',
-      '        │ │   └ .rp-radio        单选：.rp-radio-box 是自绘的方块',
-      '        │ ├ .rp-res-row        资源行：.rp-res-name + 两个 .rp-inp',
-      '        │ ├ .rp-lines          明日计划 / 备注（多行文本）',
-      '        │ ├ .rp-progress       工具栏上的完成度（.rp-progress-bar / .rp-progress-seg）',
-      '        │ └ .rp-images         截图：.rp-img-wrap > .rp-img',
-      '        └ .rp-no-export    导出图片时隐藏的元素（屏幕提示 / 快捷按钮），别给它们做可见设计',
-    ],
-    __变量: {
-      '--rt-canvas': '画布兜底色，主题缩略图也用它',
-      '--rt-ink': '正文文字色',
-      '--rt-ink-dim': '次要文字（标签 / 单位 / 说明）',
-      '--rt-title-bg': '标题行底色，默认 transparent（不带背景色）；想要底色再自己写',
-      '--rt-title-fg': '标题行文字色',
-      '--rt-tab-edge': '游戏页签描边色',
-      '--rt-tab-fg': '游戏页签文字色（未选中）',
-      '--rt-tab-on-bg': '当前游戏页签的底色',
-      '--rt-tab-on-fg': '当前游戏页签的文字色',
-      '--rt-card-bg': '卡片底色（可半透明，会透出画布背景）',
-      '--rt-card-edge': '卡片边框色',
-      '--rt-head-bg': '卡片标题栏底色',
-      '--rt-head-fg': '卡片标题栏文字色',
-      '--rt-head-rule': '卡片标题栏下方的细分隔线',
-      '--rt-meta-bg': '托管信息栏底色',
-      '--rt-meta-fg': '托管信息栏文字色',
-      '--rt-meta-edge': '托管信息栏边框色',
-      '--rt-meta-bar': '托管信息栏左侧色条',
-      '--rt-inp-bg': '输入框底色',
-      '--rt-inp-fg': '输入框文字色',
-      '--rt-inp-edge': '输入框边框色',
-      '--rt-radio': '单选方块描边色',
-      '--rt-radio-checked': '单选选中色',
-      '--rt-accent': '强调色（勾选 / 高亮 / 小标记）',
-      '--rt-row-rule': '任务行之间的分隔线',
-      '--rt-row-alt': '任务行隔行底色（不想隔行就写 transparent）',
-      '--rt-img-edge': '截图边框色',
-      '--rt-btn-edge': '按钮描边色',
-      '--rt-btn-on-bg': '激活按钮底色',
-      '--rt-btn-on-fg': '激活按钮文字色',
-    },
-    __安全边界: [
-      '可以改：颜色、边框、字体、字重、字距、背景、伪元素装饰（不占布局的）。',
-      '圆角改不了：项目有一条全局契约（html body #app * { border-radius: 0 !important }），全站一律直角。',
-      '不要改：宽高 / padding / margin / font-size —— 画布要按固定尺寸导出图片，改尺寸会撑破分页。',
-      '不要用：position: fixed、position: sticky、transform: scale、zoom —— 导出时会错位。',
-      '伪元素：写 :scope::before / :scope::after（= 画布上）最安全，注入时系统会把背景皮肤的伪元素压到 z-index: 0；',
-      '        写在子元素上（如 .rp-card::before）也可以，但记得它落在内容层里，不要盖住文字。',
-      '选择器：直接写 :scope { ... } 或 .rp-card-head { ... }，系统会自动加作用域前缀（双类提高权重）。',
-      '可以顺手做的三件事：卡片头加左侧色条（box-shadow: inset 3px 0 0 var(--rt-accent)）、',
-      '任务行隔行（.rp-task-row:nth-child(even) { background: var(--rt-row-alt); }）、信息栏用 --rt-meta-bar 收边。',
-    ],
-    __约定: [
-      'theme.css 只改颜色 / 边框 / 字型 / 细线，不要改尺寸与布局（导出尺寸是固定的）。',
-      '--rt-title-bg 默认 transparent：标题栏不带背景色；想要底色再自己改。',
-      '标题栏下方的粗线来自 .rp-title-row 的 box-shadow，默认不写就没有。',
-      'background.css 的 ::before / ::after 会被压到 z-index: 0，不会盖住标题栏与游戏页签。',
-      '主题类名与背景类名由系统自动加作用域，css 里直接写 :scope { ... } 或 .rp-card-head { ... } 即可。',
-    ],
+    name: '望海 · 夜航日报',
+    __说明: '每日汇报 → 外观 → 自定义 → 导入皮肤。主题和海岸夜景可以独立混搭。',
+    __自定义: posterGuide,
+    ...REPORT_SKIN_GUIDE,
     theme: {
-      label: '夜航主题',
+      label: '望海 · 夜航日报',
       tone: 'dark',
       css: themeCss,
+      appearance: {
+        'part/标题//font-size': '23px', 'part/标题//letter-spacing': '3px',
+        'part/卡片标题//font-size': '15px', 'part/卡片标题//letter-spacing': '2px',
+        'text/titleTpl': '{sign}的每日汇报',
+      },
     },
     background: {
-      label: '夜航背景',
+      label: '夜航 · 海上灯塔',
       tone: 'dark',
       css: bgCss,
     },
@@ -228,6 +242,13 @@ function str(v, max = 400) {
 }
 
 /** 读全部皮肤（损坏数据一律当空数组） */
+function themeExtras(theme) {
+  return {
+    ...(theme.appearance ? { appearance: normalizeLook('report', theme.appearance) } : {}),
+    ...(theme.baseTheme ? { baseTheme: str(theme.baseTheme, 60) } : {}),
+  }
+}
+
 export function readSkins() {
   const raw = readJSON(SKIN_KEY, null)
   const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.list) ? raw.list : [])
@@ -243,6 +264,7 @@ export function readSkins() {
         label: str(item.theme.label, 40) || '自定义主题',
         tone: item.theme.tone === 'dark' ? 'dark' : 'light',
         css: str(item.theme.css, 40000),
+        ...themeExtras(item.theme),
       } : null,
       background: item.background && typeof item.background === 'object' ? {
         label: str(item.background.label, 40) || '自定义背景',
@@ -256,8 +278,7 @@ export function readSkins() {
 
 export function writeSkins(list) {
   const arr = (Array.isArray(list) ? list : []).slice(0, MAX_SKINS)
-  writeJSON(SKIN_KEY, arr)
-  return arr
+  return writeJSON(SKIN_KEY, arr) ? arr : null
 }
 
 /**
@@ -274,7 +295,9 @@ export function parseSkinPackage(raw) {
   const background = raw.background && typeof raw.background === 'object' ? raw.background : null
   if (!theme && !background) return { ok: false, error: '皮肤包至少要包含 theme 或 background' }
   const cssOf = (obj) => str(obj && obj.css, 40000)
-  if (theme && !cssOf(theme)) return { ok: false, error: 'theme.css 为空' }
+  const extras = theme && themeExtras(theme)
+  const themeCss = cssOf(theme).trim() || (Object.keys(extras?.appearance || {}).length ? ':scope {}' : '')
+  if (theme && !themeCss) return { ok: false, error: 'theme.css 为空' }
   if (background && !cssOf(background)) return { ok: false, error: 'background.css 为空' }
 
   const id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
@@ -286,7 +309,8 @@ export function parseSkinPackage(raw) {
       theme: theme ? {
         label: str(theme.label, 40) || name,
         tone: theme.tone === 'dark' ? 'dark' : 'light',
-        css: cssOf(theme),
+        css: themeCss,
+        ...extras,
       } : null,
       background: background ? {
         label: str(background.label, 40) || name,
@@ -375,4 +399,75 @@ function prefixRules(css, prefix) {
     i = close + 1
   }
   return out
+}
+
+export function buildSkinExample() {
+  const css = `/* 常用选择器速查见 __部件。终末地台账，以纸白、墨色、荧光绿构建层级。 */
+:scope {
+  --rt-canvas: #F4F4F2;
+  --rt-ink: #161616;
+  --rt-ink-dim: rgba(22,22,22,.55);
+  --rt-title-bg: transparent;
+  --rt-title-fg: #161616;
+  --rt-tab-edge: rgba(22,22,22,.32);
+  --rt-tab-fg: #161616;
+  --rt-tab-on-bg: #161616;
+  --rt-tab-on-fg: #F4F4F2;
+  --rt-card-bg: #FFFFFF;
+  --rt-card-edge: #D9D9D6;
+  --rt-head-bg: #161616;
+  --rt-head-fg: #EDEDED;
+  --rt-head-rule: #B8FF3D;
+  --rt-meta-bg: #161616;
+  --rt-meta-fg: #EDEDED;
+  --rt-meta-edge: #161616;
+  --rt-meta-bar: #B8FF3D;
+  --rt-inp-bg: #FFFFFF;
+  --rt-inp-fg: #161616;
+  --rt-inp-edge: #D9D9D6;
+  --rt-radio: #161616;
+  --rt-radio-checked: #161616;
+  --rt-accent: #161616;
+  --rt-row-rule: #E4E4E0;
+  --rt-row-alt: transparent;
+  --rt-img-edge: #D9D9D6;
+  --rt-btn-edge: #161616;
+  --rt-btn-on-bg: #161616;
+  --rt-btn-on-fg: #F4F4F2;
+  color: var(--rt-ink);
+}
+.rp-title-row::before {
+  content: '// DAILY RECORD'; position: absolute; left: 0; top: -11px; pointer-events: none;
+  color: #5C5C5C; font: 8px Consolas, monospace; letter-spacing: 2.4px;
+}
+.rp-meta { background: var(--rt-meta-bg); }
+.rp-card {
+  background: var(--rt-card-bg);
+  box-shadow: inset 0 -2px var(--rt-ink), inset 0 -4px var(--rt-head-rule), 0 2px var(--rt-ink);
+}
+.rp-title, .rp-author-box { background: transparent; }
+.rp-title-row::before, .rp-title, .rp-author-label, .rp-author-name { text-shadow: 0 0 2px var(--rt-canvas), 0 0 4px var(--rt-canvas); }
+.rp-author-label { color: var(--rt-ink); }
+.rp-title { font-weight: 800; letter-spacing: .4px; }
+.rp-meta, .rp-meta .rp-inp { font-family: Consolas, monospace; font-variant-numeric: tabular-nums; }
+.rp-card-head {
+  box-shadow: inset 4px 0 var(--rt-head-rule), inset 7px 0 var(--rt-head-bg), inset 8px 0 var(--rt-head-rule);
+  border-bottom-color: var(--rt-head-rule);
+  background-image: repeating-linear-gradient(120deg,var(--rt-head-rule) 0 2px,transparent 2px 4px);
+  background-position: right 3px center; background-size: 8px 74%; background-repeat: no-repeat;
+}
+.rp-task-label { font-weight: 600; letter-spacing: .02em; }
+.rp-task-row:nth-child(odd) { background: transparent; }
+.rp-radio input:checked + .rp-radio-box::after { background: var(--rt-radio); }`
+  return agentExample('report', {
+    type: 'transplant-report-skin', version: 1, name: '终末地 · 每日汇报 · Agent 制作示例',
+    theme: {
+      label: '终末地 · 台账', tone: 'light', css,
+      appearance: {
+        'text/titleTpl': '{sign}的每日汇报', 'color/meta-bar': '#B8FF3D',
+        'part/卡片标题//letter-spacing': '1.6px', 'part/标题栏/before/content': '// DAILY RECORD',
+        'part/托管天数//font-weight': '900',
+      },
+    },
+  }, REPORT_SKIN_GUIDE)
 }

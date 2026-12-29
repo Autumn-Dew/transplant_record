@@ -25,7 +25,7 @@ test('原版是默认：未设置 / 未知值都回落到 classic', () => {
     /PRICE_THEMES\.includes\(raw\) \? raw : 'classic'/,
     '未知值回落原版（不留「无外观」状态）',
   )
-  assert.match(theme, /readJSON\(KEYS\.PRICE_THEME, null\)/, '默认从存储读，没有就回落')
+  assert.match(theme, /readPriceSetting\(KEYS\.PRICE_THEME, gameId\)/, '按游戏读取外观')
 
   const page = read(PAGE)
   assert.match(page, /const priceTheme = ref\(readPriceTheme\(\)\)/, '组件从封装层取初值')
@@ -39,7 +39,8 @@ test('外观入口收进「皮肤」面板：内置两套 + 导入的皮肤都�
   assert.match(page, /@click="openSkinPanel"/, '皮肤入口')
   assert.equal(page.includes('原版价格表'), false, '旧的「原版」快捷按钮已移除')
   assert.match(page, /@click="setTheme\(o\.id\)"/, '面板里点一项即切换')
-  assert.match(page, /priceTheme\.value = writePriceTheme\(id\)/, '切换即写入独立键（经 data/price-theme.js）')
+  assert.match(page, /writePriceTheme\(id, appearanceGameId\.value\)/, '切换时绑定当前游戏')
+  assert.match(page, /watch\(appearanceGameId,[\s\S]*?readPriceTheme\(id\)[\s\S]*?readPriceBg\(id\)/, '切换游戏时恢复外观和背景')
   assert.match(page, /:class="canvasSkinClasses"/, '画布按骨架 + 皮肤挂类名')
   // 面板里的候选：内置原版 + 内置终末地（来自内置皮肤包）+ 导入的皮肤
   assert.match(page, /id: 'classic', label: '原版'/, '原版仍在列表里')

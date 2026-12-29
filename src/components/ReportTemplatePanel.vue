@@ -400,9 +400,9 @@ function removeLine(id, index) {
   font-family: var(--font-mono); font-size: 10px; line-height: 1.6;
   opacity: 0.55; margin: 2px 0 6px;
 }
-.rp-tpl-popup { max-width: 760px; width: min(760px, 92vw); max-height: 86vh; display: flex; flex-direction: column; }
+.rp-tpl-popup { display: flex; flex-direction: column; }
 .rp-tpl-hint { font-size: 11px; opacity: 0.55; line-height: 1.6; margin: 4px 0 12px; }
-.rp-tpl-body { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; }
+.rp-tpl-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; padding-right: 10px; scroll-padding: 12px; }
 .rp-tpl-group { margin-bottom: 14px; }
 .rp-tpl-group-title {
   font-size: 11px; font-family: var(--font-mono); letter-spacing: 1px;
@@ -477,6 +477,9 @@ function removeLine(id, index) {
 .rp-tpl-grid2 .rp-tpl-field { padding: 1px 0; }
 
 .rp-tpl-add:hover { background: var(--btn-hover-bg); color: var(--btn-hover-text); }
+.rp-tpl-popup .rp-tpl-group-title { font-size: 13px; font-weight: 700; opacity: 1; padding: 8px; background: var(--bg-secondary); }
+.rp-tpl-popup .rp-tpl-label { font-size: 12px; opacity: .86; }
+.rp-tpl-popup .rp-tpl-inp { height: 30px; font-size: 13px; }
 .rp-tpl-actions { margin-top: 12px; gap: 8px; }
 
 /* 可用变量 chips */

@@ -1,11 +1,11 @@
 <template>
-  <div class="local-music" :class="{ entered: entered }">
+  <div class="local-music price-page" :class="{ entered: entered }">
     <div class="local-header">
       <div><h2>价格一览</h2><p class="desc">代肝服务价目表（本地数据）</p></div>
     </div>
 
     <div class="local-toolbar">
-      <SelectBox v-model="game" :options="gameOptions" width="130px" />
+      <SelectBox v-model="game" :options="gameOptions" width="174px" />
       <button class="rc-global-btn" @click="exportImage(false)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
         <span>导出图片</span>
@@ -20,8 +20,9 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h10M4 17h7"/></svg>
         <span>文案</span>
       </button>
+      <div class="toolbar-spacer"></div>
       <!-- 画布外观：原版 / 终末地 / 导入的皮肤统一在「皮肤」面板里选（内置项固定保留） -->
-      <button class="rc-global-btn" :title="skinBtnTitle" @click="openSkinPanel">
+      <button class="rc-global-btn skin-picker" :disabled="!appearanceGameId" :title="skinBtnTitle" @click="openSkinPanel">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16"/><path d="M4 4h6v6H4z"/><path d="M14 4h6v6h-6z"/><path d="M4 14h6v6H4z"/><path d="M14 14h6v6h-6z"/></svg>
         <span>皮肤{{ lookLabel ? ' · ' + lookLabel : '' }}</span>
       </button>
@@ -31,7 +32,6 @@
         <input type="file" accept="image/*" hidden @change="onBgFile">
       </label>
       <button v-if="bgUrl" class="rc-global-btn" @click="clearBg">✕ 清除</button>
-      <div class="toolbar-spacer"></div>
     </div>
 
     <div class="pr-body">
@@ -63,20 +63,20 @@
               <table class="pr-table">
                 <thead>
                   <tr>
-                    <th class="pr-col-name">项目</th>
-                    <th class="pr-col-price">价格</th>
-                    <th class="pr-col-note">备注</th>
+                    <th class="pr-col-name">{{ priceText('name', '项目') }}</th>
+                    <th class="pr-col-price">{{ priceText('price', '价格') }}</th>
+                    <th class="pr-col-note">{{ priceText('note', '备注') }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="item in cat.items" :key="item.key">
                     <td class="pr-col-name">{{ item.name }}</td>
                     <td class="pr-col-price">
-                      <span class="pr-price">{{ item.price }}r</span>
-                      <span v-if="item.priceMax" class="pr-range"> ~ {{ item.priceMax }}r</span>
-                      <span v-if="item.unit" class="pr-unit"> / {{ item.unit }}</span>
+                      <span class="pr-price">{{ item.price }}{{ priceText('currency', 'r') }}</span>
+                      <span v-if="item.priceMax" class="pr-range"> {{ priceText('range', '~') }} {{ item.priceMax }}{{ priceText('currency', 'r') }}</span>
+                      <span v-if="item.unit" class="pr-unit"> {{ priceText('unit', '/') }} {{ item.unit }}</span>
                     </td>
-                    <td class="pr-col-note">{{ item.note || '—' }}</td>
+                    <td class="pr-col-note">{{ item.note || priceText('empty', '—') }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -93,15 +93,15 @@
             >
               <i class="pr-ef-card-deco" aria-hidden="true"></i>
               <div class="pr-ef-card-head">
-                <span class="pr-ef-cat">// {{ String(ci + 1).padStart(2, '0') }}</span>
+                <span class="pr-ef-cat">{{ priceText('prefix', '//') }} {{ String(ci + 1).padStart(2, '0') }}</span>
                 <span class="pr-ef-cat-name">{{ cat.name }}</span>
               </div>
               <div class="pr-ef-items">
                 <div v-for="(item, idx) in cat.items" :key="item.key" class="pr-ef-item">
                   <span class="pr-ef-no">{{ String(idx + 1).padStart(2, '0') }}</span>
                   <span class="pr-ef-nm">{{ item.name }}</span>
-                  <span class="pr-ef-note" :class="{ 'is-empty': !item.note }"><span class="pr-ef-note-text">{{ item.note || "" }}</span></span>
-                  <span class="pr-ef-pr">{{ item.price }}r<template v-if="item.priceMax">~{{ item.priceMax }}r</template><template v-if="item.unit">/{{ item.unit }}</template></span>
+                  <span class="pr-ef-note" :class="{ 'is-empty': !item.note }"><span class="pr-ef-note-text">{{ item.note || priceText('empty', '') }}</span></span>
+                  <span class="pr-ef-pr"><span class="pr-ef-amount">{{ item.price }}{{ priceText('currency', 'r') }}</span><span v-if="item.priceMax" class="pr-ef-range">{{ priceText('range', '~') }}{{ item.priceMax }}{{ priceText('currency', 'r') }}</span><span v-if="item.unit" class="pr-ef-unit">{{ priceText('unit', '/') }}{{ item.unit }}</span></span>
                 </div>
               </div>
             </div>
@@ -115,7 +115,7 @@
           <!-- 个人标签：画布右下角的署名（导出图里也保留） -->
           <div class="pr-sign" :class="{ 'pr-sign-ef': isEf }">
             <span class="pr-sign-mark"></span>
-            <span class="pr-sign-name">{{ SIGNATURE }}</span>
+            <span class="pr-sign-name">{{ priceText('signature', SIGNATURE) }}</span>
           </div>
         </div>
       </div>
@@ -124,41 +124,45 @@
     <span class="pr-ef-measure" ref="measureRef" aria-hidden="true"></span>
 
     <!-- 画布皮肤：内置原版 / 终末地固定，导入的皮肤可删 -->
-    <div class="modal-mask" v-if="skinPanelOpen" @click.self="skinPanelOpen = false">
-      <div class="edit-popup pd-popup pr-skin-popup">
-        <h4>价格一览 · 外观包</h4>
-        <p class="ct-hint">
-          内置的「原版」「终末地」固定保留；导入的皮肤可以删除。
-          皮肤包 = <strong>内容主题</strong>（配色 / 字体 / 装饰）+ 可选的 <strong>画布背景</strong>，
-          骨架在 <code>theme.base</code> 里二选一（<code>classic</code> 表格 / <code>endfield</code> 卡片）。
-        </p>
+    <AppearancePanel v-if="skinPanelOpen" title="价格一览 · 外观" panel-class="pr-skin-popup"
+      :canvas="wrapRef" :editor="look" :notice="skinNotice"
+      @import="importSkin" @export="exportLook" @download="downloadExample"
+      @apply-poster="applyPackage(buildPricePoster(), true)" @file="importFile"
+      :caption="currentGameName + ' · ' + lookLabel" @close="skinPanelOpen = false">
+      <div class="look-scroll">
+        <h4>{{ currentGameName }} · 价格表皮肤</h4>
+        <p class="pr-skin-hint">皮肤选择和背景图按游戏保存。编辑或删除同一款皮肤会影响所有使用它的游戏。</p>
         <div class="pr-skin-list">
-          <div
-            v-for="o in lookOptions"
-            :key="o.id"
-            class="pr-skin-item"
-            :class="{ active: priceTheme === o.id }"
-            @click="setTheme(o.id)"
-          >
-            <span class="pr-skin-name">{{ o.label }}</span>
-            <span class="pr-skin-hint">{{ o.base === 'endfield' ? '终末地卡片' : '原版表格' }}<template v-if="o.hint"> · {{ o.hint }}</template></span>
-            <button
-              v-if="!o.builtin"
-              class="pr-skin-del"
-              title="删除这套导入的皮肤（内置外观不受影响）"
-              @click.stop="removeSkin(o.skinId)"
-            >×</button>
+          <div v-for="o in lookOptions" :key="o.id" class="pr-skin-cell">
+            <button class="pr-skin-item" :class="{ active: priceTheme === o.id }"
+              :aria-pressed="priceTheme === o.id" @click="setTheme(o.id)">
+              <span class="pr-sample" :class="{ cards: o.base === 'endfield' }" aria-hidden="true">
+                <i v-for="i in 3" :key="i"></i>
+              </span>
+              <span class="pr-skin-name">{{ o.label }}</span>
+              <span class="pr-skin-hint">{{ o.builtin ? o.hint : '导入的皮肤 · ' + (o.base === 'endfield' ? '卡片' : '表格') }}</span>
+            </button>
+            <button v-if="!o.builtin" class="pr-skin-del" :title="'删除皮肤「' + o.label + '」'"
+              @click="removeSkin(o.skinId)">×</button>
           </div>
         </div>
-        <div class="edit-actions">
-          <button class="cancel-btn" @click="skinPanelOpen = false">关闭</button>
-          <button class="cancel-btn" @click="importSkin" title="选一个 .json 皮肤包导入；导入后自动套用">导入皮肤</button>
-          <button class="cancel-btn" @click="exportLook" title="把当前外观导出成 .json 皮肤包；内置外观也能导出">导出外观</button>
-          <button class="save-btn" @click="downloadExample" title="下载一份示例（内置终末地那份），可交给别的 agent 照着改">下载示例</button>
+        <h4>画布背景图</h4>
+        <div class="pr-image-tools">
+          <img v-if="bgUrl" :src="bgUrl" alt="当前背景图">
+          <button @click="$refs.bgPicker.click()">{{ bgUrl ? '替换图片' : '选择图片' }}</button>
+          <input type="file" ref="bgPicker" hidden accept="image/*" @change="onBgFile">
+          <button v-if="bgUrl" @click="clearBg">恢复皮肤背景</button>
         </div>
-        <p v-if="skinNotice" class="pr-skin-notice">{{ skinNotice }}</p>
+        <p class="pr-skin-hint">图片仅保存在本机，导出皮肤包时不包含图片。</p>
+        <p v-if="skinNotice" class="pr-skin-notice" role="status">{{ skinNotice }}</p>
       </div>
-    </div>
+      <div class="look-actions">
+        <button @click="importSkin">导入皮肤</button>
+        <button @click="exportLook">导出外观</button>
+        <button @click="downloadExample" title="将此 JSON 和参考图一同交给 Agent，生成价格皮肤包">下载示例 · Agent</button>
+        <BatchGuideButton />
+      </div>
+    </AppearancePanel>
 
     <!-- 价目文案：按当前价格表生成，可直接改，改完复制 -->
     <div class="modal-mask" v-if="textPanelOpen" @click.self="textPanelOpen = false">
@@ -177,18 +181,23 @@
 </template>
 
 <script setup>
+import { useCanvasAppearance } from '@/composables/useCanvasAppearance.js'
+import AppearancePanel from '@/components/AppearancePanel.vue'
+import BatchGuideButton from '@/components/BatchGuideButton.vue'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import html2canvas from 'html2canvas'
+import { domToCanvas } from 'modern-screenshot'
+import { keepSingleLines } from '@/utils/posterExport.js'
 import { usePrices } from '@/composables/usePrices.js'
 import { gamesRepo } from '@/data/repos.js'
-import { priceGameOptions as buildGameOptions } from '@/domain/games.js'
+import { priceGameOptions as buildGameOptions, usableGames } from '@/domain/games.js'
 import SelectBox from '@/components/SelectBox.vue'
 import { readShopForGame, readShopHidden } from '@/data/shop-info.js'
-import { readPriceTheme, writePriceTheme, priceThemeBase } from '@/data/price-theme.js'
+import { readPriceTheme, writePriceTheme, forgetPriceSkin, priceThemeBase } from '@/data/price-theme.js'
 import {
   BUILTIN_PRICE_SKINS, PRICE_SKIN_GUIDE, PRICE_SKIN_SOFT_LIMITS, PRICE_SKIN_CSS_VARS,
   parsePriceSkinPackage, readPriceSkins, writePriceSkins, priceSkinThemeClass, priceSkinBgClass,
-  priceSkinStyleText, buildPriceSkinExample,
+  priceSkinStyleText, buildPriceSkinExample, buildPricePoster,
 } from '@/data/price-skins.js'
 import { readPriceBg, writePriceBg, fileToBgDataUrl } from '@/data/price-bg.js'
 import { APP_SIGN } from '@/data/app-info.js'
@@ -209,8 +218,10 @@ const isEf = computed(() => priceBase.value === 'endfield')
 const skinIdOf = computed(() => (String(priceTheme.value).startsWith('skin-') ? String(priceTheme.value).slice(5) : ''))
 const activeSkin = computed(() => customSkins.value.find(k => k.id === skinIdOf.value) || null)
 // 画布上要挂哪些类：骨架 + （导入皮肤的）主题/背景作用域类
+const look = useCanvasAppearance('price', priceTheme, computed(() => activeSkin.value?.theme))
+const priceText = look.label
 const canvasSkinClasses = computed(() => {
-  const out = { 'pr-ef': isEf.value }
+  const out = { 'pr-ef': isEf.value, [look.className]: true }
   if (activeSkin.value) {
     if (activeSkin.value.theme) out[priceSkinThemeClass(activeSkin.value.id)] = true
     if (activeSkin.value.background) out[priceSkinBgClass(activeSkin.value.id)] = true
@@ -218,9 +229,16 @@ const canvasSkinClasses = computed(() => {
   return out
 })
 async function setTheme(id) {
-  priceTheme.value = writePriceTheme(id)
+  if (!appearanceGameId.value) return false
+  const saved = writePriceTheme(id, appearanceGameId.value)
+  if (!saved) {
+    flashSkin('皮肤选择未保存，请检查本机存储空间')
+    return false
+  }
+  priceTheme.value = saved
   await nextTick()
   mountSkinStyles()
+  return true
 }
 // 注入导入皮肤的 <style>：内容主题挂在画布类上，背景皮肤压到最底层（不挡内容）
 const skinStyles = new Map()
@@ -272,7 +290,7 @@ function openSkinPanel() { skinPanelOpen.value = true }
 
 // 内置项固定（原版 / 终末地），只有导入的皮肤能删
 const lookOptions = computed(() => [
-  { id: 'classic', label: '原版', base: 'classic', hint: '白底表格', builtin: true },
+  { id: 'classic', label: '原版', base: 'classic', hint: '白底表格 / 分类排列 / 三列对照', builtin: true },
   ...BUILTIN_PRICE_SKINS.map(k => ({
     id: k.id, label: k.name, base: k.base, hint: k.hint || '', builtin: true,
   })),
@@ -285,35 +303,55 @@ function importSkin() {
   const input = document.createElement('input')
   input.type = 'file'
   input.accept = '.json,application/json'
-  input.onchange = async () => {
-    const file = input.files && input.files[0]
-    if (!file) return
-    try {
-      const text = await file.text()
-      let raw
-      try { raw = JSON.parse(text) } catch { flashSkin('这个文件不是合法 JSON'); return }
-      const res = parsePriceSkinPackage(raw)
-      if (!res.ok) { flashSkin('皮肤包有问题：' + res.error); return }
-      customSkins.value = writePriceSkins([...customSkins.value, res.skin])
-      await setTheme('skin-' + res.skin.id)
-      flashSkin('已导入「' + res.skin.name + '」')
-    } catch (e) {
-      flashSkin('读文件失败：' + (e && e.message ? e.message : e))
-    }
-  }
+  input.onchange = () => importFile(input.files?.[0])
   input.click()
+}
+
+async function importFile(file) {
+  if (!file) return
+  const target = appearanceGameId.value
+  try {
+    const text = await file.text()
+    if (!target || target !== appearanceGameId.value) return
+    await applyPackage(JSON.parse(text.replace(/^\uFEFF/, '')))
+  } catch (error) {
+    flashSkin(error instanceof SyntaxError ? '这个文件不是合法 JSON' : '导入失败：' + error.message)
+  }
+}
+
+async function applyPackage(raw, example = false) {
+  const res = parsePriceSkinPackage(raw)
+  if (!res.ok) { flashSkin('皮肤包有问题：' + res.error); return }
+  const existing = example && customSkins.value.find(k =>
+    k.theme?.css === res.skin.theme?.css && k.background?.css === res.skin.background?.css)
+  const skin = existing || res.skin
+  if (!existing) {
+    if (customSkins.value.length >= 40) { flashSkin('已保存 40 套皮肤，请先移除不用的皮肤'); return }
+    const saved = writePriceSkins([...customSkins.value, skin])
+    if (!saved) { flashSkin('保存失败，请检查本机存储空间'); return }
+    customSkins.value = saved
+  }
+  if (!await setTheme('skin-' + skin.id)) return
+  flashSkin('已套用「' + skin.name + '」' + (bgUrl.value ? '，清除自定义图片后显示皮肤背景' : ''))
 }
 
 function removeSkin(skinId) {
   const k = customSkins.value.find(x => x.id === skinId)
   if (!k) return
-  if (priceTheme.value === 'skin-' + skinId) setTheme('endfield')
-  customSkins.value = writePriceSkins(customSkins.value.filter(x => x.id !== skinId))
-  flashSkin('已删除皮肤「' + k.name + '」')
+  const saved = writePriceSkins(customSkins.value.filter(x => x.id !== skinId))
+  if (!saved) { flashSkin('未能保存皮肤列表，删除已取消'); return }
+  const cleared = forgetPriceSkin(skinId)
+  if (priceTheme.value === 'skin-' + skinId) priceTheme.value = 'endfield'
+  customSkins.value = saved
+  look.forget('skin-' + skinId)
+  flashSkin(cleared ? '已删除皮肤「' + k.name + '」' : '已删除皮肤，未能清除游戏绑定')
 }
 
 /** 导出当前外观：导入的皮肤原样导出；内置的从计算样式反推变量，改完能再导入 */
 function exportLook() {
+  look.withoutOverrides(exportBaseLook)
+}
+function exportBaseLook() {
   const wrap = wrapRef.value
   if (!wrap) { flashSkin('找不到画布，无法导出外观'); return }
   const own = activeSkin.value
@@ -344,7 +382,7 @@ function exportLook() {
     __变量: PRICE_SKIN_GUIDE.vars,
     __软限制: PRICE_SKIN_SOFT_LIMITS,
     __安全边界: PRICE_SKIN_GUIDE.limits,
-    theme: { label: name, base, tone: 'light', css: themeCss },
+    theme: { label: name, base, tone: own?.theme?.tone || 'light', css: themeCss || ':scope {}', appearance: look.settings },
     background: bgCss ? { label: name, tone: 'light', css: bgCss } : null,
   }
   downloadBlob(new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }), name + '-价格皮肤.json')
@@ -353,7 +391,7 @@ function exportLook() {
 /** 下载示例：一份「整个画布能改什么」的完整示范（含软限制说明），改完可直接导入 */
 function downloadExample() {
   const pkg = buildPriceSkinExample()
-  downloadBlob(new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }), '价格皮肤-示例.json')
+  downloadBlob(new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }), pkg.name + '.json')
 }
 
 const { getGame } = usePrices()
@@ -424,6 +462,17 @@ const shopHead = computed(() => shopList.value.filter(s => s.position !== 'tail'
 const shopTail = computed(() => shopList.value.filter(s => s.position === 'tail'))
 // 游戏列表与「数据管理」共用同一份数据（游戏与服务），不再写死
 const gameOptions = computed(() => buildGameOptions(gamesRepo.state.value))
+// 查价沿用简称，外观绑定稳定 ID，改名或修改简称不会丢失外观。
+const appearanceGameId = computed(() => usableGames(gamesRepo.state.value)
+  .find(g => (g.short?.trim() || g.id) === game.value)?.id || '')
+watch(appearanceGameId, id => {
+  const theme = readPriceTheme(id)
+  priceTheme.value = theme.startsWith('skin-') && !customSkins.value.some(k => 'skin-' + k.id === theme)
+    ? 'endfield' : theme
+  bgUrl.value = readPriceBg(id) || null
+  skinNotice.value = ''
+  if (!id) skinPanelOpen.value = false
+}, { immediate: true })
 
 function loadShopInfo() {
   // 店铺信息每个游戏独立（旧的全游戏共用数据会自动迁移：原内容复制给每个游戏）
@@ -485,6 +534,8 @@ function measureNameColumn() {
     el.style.fontFamily = cs.fontFamily
     el.style.fontSize = cs.fontSize
     el.style.fontWeight = cs.fontWeight
+    el.style.fontStyle = cs.fontStyle
+    el.style.textTransform = cs.textTransform
     el.style.letterSpacing = cs.letterSpacing
   }
   const widths = allCats.value.map((cat) => {
@@ -500,26 +551,30 @@ function measureNameColumn() {
   cardNameWidths.value = widths
 }
 onMounted(() => nextTick(measureNameColumn))
-watch([allCats, isEf, game], () => nextTick(measureNameColumn), { deep: true })
+watch([allCats, isEf, game, priceTheme, () => look.settings], () => nextTick(measureNameColumn), { deep: true })
 
 async function onBgFile(e) {
   const file = e.target.files?.[0]
-  if (!file) return
+  const target = appearanceGameId.value
+  if (!file || !target) return
+  e.target.value = ''
   const dataUrl = await fileToBgDataUrl(file)
+  if (target !== appearanceGameId.value) return
   if (!dataUrl) {
     alert('这张图片没法用作背景（格式不支持或压缩失败）')
     return
   }
-  const saved = writePriceBg(dataUrl)
+  const saved = writePriceBg(dataUrl, target)
+  if (saved === null) return alert('背景图未保存，请检查本机存储空间')
   if (!saved) {
     alert('图片压缩后仍然太大，换一张小一些的图吧（上限约 2MB）')
     return
   }
   bgUrl.value = saved
-  e.target.value = ''
 }
 function clearBg() {
-  writePriceBg('')
+  if (!appearanceGameId.value) return
+  if (writePriceBg('', appearanceGameId.value) === null) return alert('清除背景图失败')
   bgUrl.value = null
 }
 
@@ -528,10 +583,16 @@ async function exportImage(toClipboard = false) {
   if (!wrapRef.value) return
   const ts = timestampName()
   try {
-    const canvas = await html2canvas(wrapRef.value, {
-    backgroundColor: getComputedStyle(wrapRef.value).getPropertyValue('--pr-canvas').trim() || '#ffffff',
-    scale: 2,
-  })
+    const options = {
+      backgroundColor: getComputedStyle(wrapRef.value).getPropertyValue('--pr-canvas').trim() || '#ffffff',
+      scale: 2,
+    }
+    // 优先使用浏览器渲染，保留内嵌 SVG、渐变和阴影。
+    const canvas = await domToCanvas(wrapRef.value, {
+      ...options,
+      onCloneNode: keepSingleLines(wrapRef.value, '.pr-ef-cat-name, .pr-ef-cat, .pr-shop-label, .pr-shop-val, .pr-cat-name, .pr-ef-nm, .pr-sign-name'),
+    })
+      .catch(() => html2canvas(wrapRef.value, options))
     const blob = await new Promise(r => canvas.toBlob(r, 'image/png'))
     if (!blob) return
     if (toClipboard) {
@@ -547,7 +608,7 @@ async function exportImage(toClipboard = false) {
 
 <style scoped>
 /* ── 价目文案弹窗 ── */
-.ct-popup { max-width: 560px; width: min(560px, 92vw); max-height: 86vh; display: flex; flex-direction: column; }
+.ct-popup { display: flex; flex-direction: column; }
 .ct-hint { font-size: 11px; opacity: 0.55; line-height: 1.6; margin: 4px 0 10px; }
 .ct-text {
   flex: 1; min-height: 300px; resize: vertical;
@@ -557,7 +618,12 @@ async function exportImage(toClipboard = false) {
 }
 .ct-text:focus { outline: none; border-color: var(--btn-hover-bg); }
 /* 导出区域：完全按原站布局与样式（白色系） */
-.pr-body { padding: 12px 0; }
+.price-page { display: flex; flex-direction: column; overflow: hidden; }
+.price-page > .local-toolbar { flex-wrap: wrap; }
+.skin-picker { max-width: clamp(180px, 20vw, 360px); }
+.skin-picker svg { flex: none; }
+.skin-picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 0 24px; }
 /* 画布颜色全部走变量：内置两套只是两组默认值，导入的皮肤覆盖这些变量即可。
    变量定义写在 .pr-wrap 上，皮肤的作用域类也挂在同一个元素上（双类提高权重）。 */
 .pr-wrap {
@@ -1132,24 +1198,26 @@ async function exportImage(toClipboard = false) {
 }
 
 /* ── 外观包面板 ─────────────────────────────────────────────── */
-.pr-skin-popup { width: 540px; max-width: 92vw; }
-.pr-skin-list { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 16px; }
-.pr-skin-item {
-  display: flex; align-items: baseline; gap: 10px;
-  padding: 9px 12px;
-  cursor: pointer;
-  border: 1px solid rgba(0, 0, 0, 0.16);
-  background: rgba(0, 0, 0, 0.02);
+.pr-skin-list { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 28px; }
+.pr-skin-cell { position: relative; width: calc(50% - 6px); }
+.pr-skin-item, .pr-image-tools button, .look-actions button, .pr-skin-del {
+  background: var(--bg-primary); color: var(--text-primary); cursor: pointer;
+  border: 1px solid var(--border-color); font-size: 12px; padding: 7px 12px;
 }
-.pr-skin-item.active { border-color: var(--btn-hover-bg); background: var(--btn-hover-bg); color: var(--btn-hover-text); }
-.pr-skin-name { font-size: 13px; font-weight: 700; }
-.pr-skin-hint { font-size: 11px; opacity: 0.66; flex: 1; }
-.pr-skin-item.active .pr-skin-hint { opacity: 0.8; }
-.pr-skin-del {
-  margin-left: auto;
-  border: none; background: none; cursor: pointer;
-  font-size: 15px; line-height: 1; color: inherit; opacity: 0.6;
-}
-.pr-skin-del:hover { opacity: 1; }
+.pr-skin-item { width: 100%; height: 100%; display: flex; flex-direction: column; text-align: left; gap: 6px; padding: 10px; }
+.pr-skin-item.active { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.pr-skin-item.active .pr-skin-name::before { content: '✓'; background: var(--accent); color: var(--accent-ink); margin-right: 6px; padding: 0 3px; }
+.pr-skin-name { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.pr-skin-hint { font-size: 12px; opacity: .75; line-height: 1.6; }
+.pr-skin-del { position: absolute; top: 6px; right: 6px; padding: 3px 7px; }
+.pr-sample { background: #eee; padding: 14px; display: flex; flex-wrap: wrap; gap: 5px; height: 110px; }
+.pr-sample i { width: 100%; background: linear-gradient(90deg,#555 20%,transparent 20% 40%,#222 40% 48%,transparent 48% 58%,#bbb 58%) left center / 90% 4px no-repeat; border-bottom: 1px solid #ccc; }
+.pr-sample.cards { background: #deded8; }
+.cards i { flex: 1; background-color: white; background-position: center; border-left: 4px solid #bbfa18; border-top: 7px solid #181818; }
+.cards i:first-child { flex-basis: 100%; }
+.pr-image-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.pr-image-tools img { width: 84px; height: 54px; object-fit: cover; }
+.pr-skin-item:hover { border-color: var(--text-primary); }
+.pr-image-tools button:hover, .look-actions button:hover, .pr-skin-del:hover { background: var(--btn-hover-bg); color: var(--btn-hover-text); }
 .pr-skin-notice { margin-top: 10px; font-size: 12px; color: #c0392b; }
 </style>

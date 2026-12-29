@@ -7,7 +7,8 @@
 //   * `skin-<id>` 是导入的皮肤（见 data/price-skins.js），原样保留不归一化。
 // ═══════════════════════════════════════════════════════════════════
 
-import { KEYS, readJSON, writeJSON } from './storage.js'
+import { KEYS, writeJSON } from './storage.js'
+import { priceSettings, readPriceSetting, writePriceSetting } from './price-game-settings.js'
 
 /** 内置外观（固定，不可删除） */
 export const PRICE_THEMES = ['classic', 'endfield']
@@ -34,13 +35,21 @@ export function priceThemeBase(id, skins = []) {
 }
 
 /** 读取当前外观（缺省 / 非法值 → classic） */
-export function readPriceTheme() {
-  return normalizePriceTheme(readJSON(KEYS.PRICE_THEME, null))
+export function readPriceTheme(gameId) {
+  return normalizePriceTheme(readPriceSetting(KEYS.PRICE_THEME, gameId))
 }
 
-/** 写入外观并返回规范化后的值（存储失败不影响当前会话） */
-export function writePriceTheme(id) {
+/** 保存成功返回规范化后的值，失败返回 null 供界面提示。 */
+export function writePriceTheme(id, gameId) {
   const next = normalizePriceTheme(id)
-  writeJSON(KEYS.PRICE_THEME, next)
-  return next
+  return writePriceSetting(KEYS.PRICE_THEME, next, gameId) ? next : null
+}
+
+// 皮肤库由所有游戏共用，删除时一并解除其它游戏和旧版默认值的引用。
+export function forgetPriceSkin(skinId) {
+  const map = priceSettings(KEYS.PRICE_THEME)
+  for (const id of Object.keys(map)) {
+    if (map[id] === 'skin-' + skinId) map[id] = 'endfield'
+  }
+  return writeJSON(KEYS.PRICE_THEME, map)
 }

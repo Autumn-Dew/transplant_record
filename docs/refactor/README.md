@@ -1,6 +1,6 @@
 # 文档索引
 
-> 这些文档按「先读哪份」排序；后面的 `revN-progress.md` 是各轮修正记录，属于历史归档。
+> 当前版本请先看 [v1.0.7 版本说明](../releases/v1.0.7.md) 和 [使用与皮肤制作指南](../../README.md)。下方的 `revN-progress.md` 记录各轮修正，部分页面和入口已调整。
 
 | 文档 | 内容 | 何时看 |
 |---|---|---|
@@ -8,7 +8,8 @@
 | [`data-model.md`](./data-model.md) | 数据模型、存储键、迁移与回滚 | 想改数据结构 |
 | [`workflow.md`](./workflow.md) | 业务流程：创建 / 每日执行 / 续期 / 归档 | 想改业务规则 |
 | [`visual-design.md`](./visual-design.md) | 视觉与动效方案（令牌、转场、版式重排） | 想改界面与动效 |
-| [`rev15-progress.md`](./rev15-progress.md) | **最新**：视觉升级（孤星/P3R 两套构图语言、构图层令牌、汇报排版跟随背景）+ 统计带对比度 / 标题栏 / 背景色卡三条反馈 | 想了解当前状态 |
+| [`rev16-progress.md`](./rev16-progress.md) | 终末地主题、导出可读性和交互调整 | 查主题与导出历史 |
+| [`rev15-progress.md`](./rev15-progress.md) | 孤星和 P3R 视觉调整、统计带对比度、标题栏与背景色卡 | 查旧版视觉设计 |
 | [`rev14-progress.md`](./rev14-progress.md) | 四套平级主题 + 每日汇报背景分组（与应用主题解耦） | 查上一轮改动 |
 | [`rev13-progress.md`](./rev13-progress.md) | 续费字段并排（scoped 样式问题）/ 天数增减实测 / 列表列宽 / 分组折叠真根因 | 查上一轮改动 |
 | [`rev12-progress.md`](./rev12-progress.md) | 天数可增可减 / 记录按周期完成统计 / 备份可加载 / 续费版式 / 弹窗半屏 | 查上一轮改动 |

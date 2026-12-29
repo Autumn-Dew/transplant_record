@@ -139,6 +139,17 @@ async function main() {
     await sleep(900)
   }
   const clickText = async (selector, text) => js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find(x => x.textContent.trim() === ${JSON.stringify(text)}); if (b) b.click(); return !!b })()`)
+  const openDetail = `(() => { const b = document.querySelector('.song-btn[title="详细信息"]'); if (b) b.click(); return !!b })()`
+  const isHalfDrawer = async selector => js(`(() => {
+    const rect = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect()
+    return !!rect && Math.abs(rect.width - innerWidth / 2) < 1 && Math.abs(rect.right - innerWidth) < 1
+  })()`)
+  const batchGuideVisible = () => js(`(() => {
+    const btn = [...document.querySelectorAll('.appearance .look-actions button')].find(b => b.textContent.trim() === '批量指南')
+    if (!btn || btn.disabled) return false
+    const { x, y, width, height } = btn.getBoundingClientRect()
+    return btn.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+  })()`)
   // 保存类按钮也是「连点 4 次生效」（全站写操作统一机制）
   const clickSave = async (selector, text) => js(`(() => {
     const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find(x => x.textContent.trim() === ${JSON.stringify(text)})
@@ -153,6 +164,7 @@ async function main() {
   await win.loadFile(path.join(ROOT, 'dist', 'index.html'))
   await sleep(1600)
   check('首屏已渲染（.rc-main-container 存在）', await js(`!!document.querySelector('.rc-main-container')`))
+  check('资源账簿已从导航移除', await js(`!document.querySelector('.rc-sub-func-btn[title="资源账簿"]')`))
   await js(SEED)
   await win.webContents.reload()
   await sleep(2200)
@@ -219,6 +231,14 @@ async function main() {
   await shot('02c-p3r-dark-settings')
   for (const [key, shotName] of [['代肝代办', '02d-p3r-dark-accounts'], ['蓝图记录', '02e-p3r-dark-blueprints'], ['代肝记录', '02f-p3r-dark-diary'], ['新增记录', '02g-p3r-dark-add'], ['价格一览', '02h-p3r-dark-prices'], ['数据管理', '02i-p3r-dark-admin']]) {
     await clickByTitle(key); await sleep(650); await shot(shotName)
+    if (key === '代肝代办') {
+      await clickText('.tl-entry-btn', '全部')
+      await sleep(350)
+      await js(openDetail)
+      await sleep(500)
+      check('P3R 页面入场后，详情抽屉仍贴齐窗口右边缘并占半屏', await isHalfDrawer('.modal-mask .pd-popup') === true)
+      await clickText('.pd-btn', '关闭')
+    }
   }
   // 切回终末地白皮书，保持后续用例的稳定视觉前提
   await clickByTitle('设置'); await sleep(500)
@@ -231,7 +251,6 @@ async function main() {
   await clickByTitle('代肝代办')
   await clickText('.tl-entry-btn', '全部')   // 详情按钮在列表行视图里
   await sleep(700)
-  const openDetail = `(() => { const b = document.querySelector('.song-btn[title="详细信息"]'); if (b) b.click(); return !!b })()`
   const clickBtn = label => js(`(() => { const b = [...document.querySelectorAll('.pd-btn')].find(x => x.textContent.trim().startsWith(${JSON.stringify(label)})); if (b) b.click(); return !!b })()`)
 
   check('详情入口可打开', await js(openDetail))
@@ -314,13 +333,7 @@ async function main() {
   // ── 侧边弹窗占页面一半宽度 ──
   check('详情入口可打开（量宽度）', await js(openDetail))
   await sleep(500)
-  const popupSize = await js(`(() => {
-    const p = document.querySelector('.modal-mask .edit-popup')
-    if (!p) return null
-    return { w: Math.round(p.getBoundingClientRect().width), win: window.innerWidth }
-  })()`)
-  console.log('    弹窗宽度：', JSON.stringify(popupSize))
-  check('侧边弹窗宽度 = 页面一半', !!popupSize && Math.abs(popupSize.w - popupSize.win / 2) <= 2)
+  check('详情抽屉占右半屏', await isHalfDrawer('.modal-mask .pd-popup') === true)
   await js(`(() => { const b = [...document.querySelectorAll('.pd-btn')].find(x => x.textContent.trim() === '关闭'); if (b) b.click(); return !!b })()`)
   await sleep(500)
 
@@ -750,13 +763,32 @@ async function main() {
     }
   })()`)
   check('代肝记录的收入统计在侧边弹窗里（概览 + 逐月）', !!(incomeBtn && incomeView.popup && incomeView.cards === 3), incomeView)
+  check('收入统计抽屉占右半屏', await isHalfDrawer('.modal-mask .wd-income-popup') === true)
   await shot('06b-diary-income')
   await js(`(() => { const b = document.querySelector('.wd-income-popup .cancel-btn'); if (b) b.click(); return !!b })()`)
   await sleep(200)
 
-  // 数据体检：设置页入口能打开面板（空态 / 有差异都能打开，只看面板是否出现）
+  // 设置抽屉应贴齐右半屏，帮助页的版本号与安装包共用同一来源。
   await clickByTitle('设置')
   await sleep(400)
+  await clickText('.settings-page .guide-trigger', '使用说明')
+  await sleep(400)
+  check('使用说明抽屉占右半屏', await isHalfDrawer('.guide-popup') === true)
+  check('使用说明显示操作步骤和应用版本', await js(`(() => {
+    const guide = document.querySelector('.guide-popup')
+    return guide?.querySelectorAll('.guide-steps li').length === 4 &&
+      guide.querySelector('.drawer-foot').textContent.includes(${JSON.stringify('v' + require('../package.json').version)})
+  })()`) === true)
+  await shot('11a-settings-guide')
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+  await sleep(200)
+  check('按 Esc 关闭说明', await js(`!document.querySelector('.guide-popup')`))
+  await js(`[...document.querySelectorAll('.settings-page button')].find(b => b.textContent.includes('关于本应用'))?.click()`)
+  await sleep(500)
+  check('关于抽屉占右半屏', await isHalfDrawer('.about-popup') === true)
+  await js(`document.querySelector('.about-popup .cancel-btn')?.click()`)
+  await sleep(150)
   const openedHealth = await js(`(() => {
     const b = [...document.querySelectorAll('.settings-page .tl-entry-btn')].find(x => x.textContent.includes('检查托管进度'))
     if (b) b.click()
@@ -769,6 +801,7 @@ async function main() {
     return { popup: true, rows: document.querySelectorAll('.health-item').length, empty: !!pop.querySelector('.health-empty') }
   })()`)
   check('数据体检面板能打开', !!(openedHealth && healthView.popup), healthView)
+  check('数据体检抽屉占右半屏', await isHalfDrawer('.health-popup') === true)
   await shot('11b-settings-health')
   await js(`(() => { const b = document.querySelector('.health-popup .cancel-btn'); if (b) b.click(); return !!b })()`)
   await sleep(200)
@@ -809,10 +842,12 @@ async function main() {
       hasExport: texts.some(t => t.includes('导出外观')),
     }
   })()`)
+  check('价格外观抽屉占右半屏', await isHalfDrawer('.modal-mask .pr-skin-popup') === true)
   check('价格一览有外观包面板，内置原版 / 终末地固定保留',
     skinBtn && pricePanel.open && pricePanel.labels.includes('原版') && pricePanel.labels.includes('终末地风格') && pricePanel.dels === 0,
     pricePanel)
   check('价格一览的皮肤面板有导入 / 导出 / 下载示例', pricePanel.hasImport && pricePanel.hasExport && pricePanel.hasExample, pricePanel)
+  check('价格一览打开皮肤面板即可点击批量指南', await batchGuideVisible() === true)
 
   await js(`(() => {
     const item = [...document.querySelectorAll('.pr-skin-popup .pr-skin-item')].find(i => (i.textContent || '').includes('终末地风格'))
@@ -821,6 +856,7 @@ async function main() {
   })()`)
   await sleep(500)
   const efSkeleton = await js(`!!document.querySelector('.pr-wrap.pr-ef')`)
+  check('价格预览同步切换到卡片并保持只读', await js(`!!document.querySelector('.preview [inert] .pr-wrap.pr-ef')`))
   // 还原成原版，别给后面的断言留状态
   await js(`(() => {
     const item = [...document.querySelectorAll('.pr-skin-popup .pr-skin-item')].find(i => (i.querySelector('.pr-skin-name') || {}).textContent === '原版')
@@ -886,8 +922,15 @@ async function main() {
     secs: [...document.querySelectorAll('.modal-mask .detail-section')].map(x => x.textContent.trim()),
   }))()`)
   console.log('    外观弹窗：', JSON.stringify(picker))
+  check('日报外观抽屉占右半屏', await isHalfDrawer('.modal-mask .rp-look') === true)
   check('外观选择改为侧边弹窗（沿用详情窗口版式）', picker.popup)
-  check('弹窗为右侧半宽抽屉', picker.drawer > 0)
+  check('外观面板右侧设置、左侧预览', picker.drawer > 0 && await js(`!!document.querySelector('.preview [inert] .rp-wrap')`))
+  await clickText('.look-filter button', '暗色')
+  check('暗色筛选只展示暗色主题', await js(`(() => {
+    const cards = [...document.querySelectorAll('.rp-theme-card')]
+    return cards.length > 0 && cards.every(c => c.querySelector('.tone-dark'))
+  })()`))
+  await clickText('.look-filter button', '全部')
 
   // 主题 / 背景的数量与样本一律从数据源取 —— 以后增减预设不会让这条冒烟失效
   const { REPORT_THEMES } = await import('../src/data/report-themes.js')
@@ -902,6 +945,7 @@ async function main() {
   check(`汇报主题 ${THEME_COUNT} 套，且主题 / 背景分区呈现`, picker.themes === THEME_COUNT && picker.secs.some(x => x.startsWith('内容主题')) && picker.secs.some(x => x.startsWith('画布背景')))
   check(`背景选项 ${BG_COUNT} 套`, picker.bgs === BG_COUNT)
   check('外观面板可一键下载皮肤示例', await js(`!![...document.querySelectorAll('.modal-mask .rp-look-foot .rp-classic-btn')].find(b => b.textContent.includes('下载示例'))`))
+  check('每日汇报打开外观面板即可点击批量指南', await batchGuideVisible() === true)
 
   // 内置主题 / 背景也能从列表移除，并且能一键恢复
   const delTheme = await js(`(() => {
@@ -977,6 +1021,12 @@ async function main() {
   })()`)
   check('切背景只换画布底层：背景变、主题不变', lookBg.bg !== lookBefore.bg && lookBg.cls.includes(`rp-theme-${sampleTheme.id}`))
   check('背景写入独立存储键 tr-report-bg', storedValues(lookBg.key).includes(sampleBg.id))
+  await clickText('.look-tabs button', '画布背景')
+  check('日报预览同步主题和背景', await js(`(() => {
+    const preview = document.querySelector('.preview .rp-wrap')
+    const source = document.querySelector('.rp-sheet .rp-body .rp-wrap')
+    return preview && preview.className === source.className && preview.style.background === source.style.background
+  })()`))
   await shot('19b-report-look-popup')
 
   // 任意组合都成立：孤星主题 + P3R 背景
@@ -992,7 +1042,7 @@ async function main() {
   await sleep(350)
   await js(`(() => { const m = document.querySelector('.modal-mask'); if (m) m.click(); return !!m })()`)
   await sleep(400)
-  check('点遮罩可关闭外观弹窗（无关闭按钮）', await js(`!document.querySelector('.modal-mask .edit-popup.rp-look')`))
+  check('点遮罩可关闭外观弹窗', await js(`!document.querySelector('.modal-mask .edit-popup.rp-look')`))
   check('「经典外观」按钮一次恢复经典简报 + 纯白（与历史外观一致）', await js(`(() => {
     const w = document.querySelector('.rp-wrap')
     return w.className.includes('rp-theme-classic') && !w.style.background.includes('gradient')

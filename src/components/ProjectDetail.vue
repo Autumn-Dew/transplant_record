@@ -2,7 +2,7 @@
   <!-- 项目详情：与「代肝记录」的详细信息弹窗完全同一套版式（侧边抽屉 + detail-grid）。
        只做「渲染 + 派发」，业务规则全在 services/projectDetail.js 与 projectService.js。 -->
   <div class="modal-mask" v-if="detail" @click.self="requestClose">
-    <div class="edit-popup pd-popup">
+    <div class="edit-popup pd-popup" :class="{ 'pd-editing': editing }">
       <h4>详细信息</h4>
 
       <div class="pd-head">
@@ -139,13 +139,14 @@
         <div class="detail-field"><span class="dl">累计收费</span>
           <span class="dv mono">{{ yuan(detail.finance.paidTotal) }}<template v-if="detail.finance.paymentCount > 1"> · {{ detail.finance.paymentCount }} 笔</template></span>
         </div>
-        <div class="detail-field"><span class="dl">备注</span>
+        <div class="detail-field pd-note"><span class="dl">备注</span>
           <input v-if="editing" v-model="draft.note" class="pd-inp" />
           <CopyField v-else :value="detail.project.note" label="备注" wrap />
         </div>
       </div>
 
       <div class="edit-actions pd-actions">
+        <small v-if="editing" role="status">{{ cfm.titleOf('save', '保存') }}</small>
         <button v-if="!editing" class="pd-btn" @click="startEdit">编辑</button>
         <template v-else>
           <button class="pd-btn primary" :style="cfm.styleOf('save')" :title="cfm.titleOf('save', '保存')" @click="onSave">保存</button>
@@ -482,4 +483,12 @@ function toDatetimeLocal(iso) {
   .pd-popup { animation: none; }
   .pd-btn { transition: none; }
 }
+.pd-editing .detail-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px 28px; }
+.pd-editing .detail-section { font-weight: 700; font-size: 14px; opacity: 1; margin: 8px 0 2px; padding: 6px 10px; background: var(--bg-secondary); border-left: 4px solid var(--text-primary); }
+.pd-editing .detail-field { align-items: center; min-width: 0; min-height: 38px; border: none; padding: 3px 0; }
+.pd-editing .dl { width: 78px; opacity: .9; font-size: 13px; }
+.pd-editing .pd-inp, .pd-editing .pd-mini, .pd-editing :deep(.sb-trigger) { height: 32px; font-size: 13px; }
+.pd-editing .pd-note { grid-column: 1 / -1; }
+.pd-actions small { font-size: 12px; }
+@media (max-width: 830px) { .pd-editing .detail-grid { grid-template-columns: 1fr; } }
 </style>

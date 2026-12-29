@@ -1,0 +1,96 @@
+{
+  "type": "transplant-price-skin",
+  "version": 1,
+  "name": "望海 · 朝汐价目表",
+  "__说明": "价格一览 → 皮肤 → 自定义 → 导入皮肤。使用卡片画布和内嵌海岸插画。",
+  "__自定义": {
+    "编辑": "直接导入后打开自定义。点击预览选取部件，修改配色、字形、固定文案和装饰。导出外观会把编辑结果写回 theme.appearance。",
+    "覆盖规则": "theme.css 提供基础样式。theme.appearance 中的 color/变量名、text/文案名 和 part/部件名/装饰层/属性 优先于基础样式。空装饰层代表部件本身，before 和 after 代表前后装饰。",
+    "插画": "海岸插画内嵌在 background.css 中，无需联网。换图前可先导出一份自己的版本。布局由原画布决定。"
+  },
+  "__画布结构": [
+    ".pr-wrap              画布本体（原版 900px / 终末地骨架 1080px；颜色变量都定义在这里）",
+    "├ .pr-overlay         背景图上的蒙版（设置过画布背景图时才出现；色 = --pr-overlay）",
+    "├ .pr-ef-deco         终末地装饰层：三色条 / 条码 / 角块（只有 endfield 骨架才有）",
+    "└ .pr-content         正文（层级高于背景层：默认背景盖不住它）",
+    "  ├ .pr-shop-info            店铺信息（头部）：底 = --pr-meta-bg、边 = --pr-meta-edge",
+    "  ├ 原版骨架：.pr-cat        一个分类一块",
+    "  │   ├ .pr-cat-head         分类头：底 = --pr-head-bg、字 = --pr-head-fg",
+    "  │   └ table.pr-table       表头 th：.pr-col-name / .pr-col-price / .pr-col-note",
+    "  ├ 终末地骨架：.pr-ef-cards 分类卡片流（第一张 .wide 占整行）",
+    "  │   └ .pr-ef-card          卡片：底 = --pr-card-bg、边 = --pr-ink、左条 = --pr-lime",
+    "  │       ├ .pr-ef-card-head 卡片头：底 = --pr-head-bg、字 = --pr-head-fg",
+    "  │       └ .pr-ef-items > .pr-ef-item",
+    "  │           编号 .pr-ef-no    底 = --pr-no-bg、字 = --pr-no-fg",
+    "  │           名称 .pr-ef-nm    文字色 --pr-ink",
+    "  │           说明 .pr-ef-note  次要色 --pr-ink-2",
+    "  │           价格 .pr-ef-pr    底 = --pr-price-bg、字 = --pr-price-fg",
+    "  ├ .pr-shop-info.pr-shop-tail  店铺信息（尾部）",
+    "  └ .pr-sign                 右下角个人署名",
+    "",
+    "画布底色 = --pr-canvas；画布网格线 = --pr-texture（只有 endfield 骨架画网格）。",
+    "装饰文字 = --pr-deco-head（左上眉标）/ --pr-deco-tag（卡片区左下编号）：",
+    "        值是带引号的字符串，改写文案就改这两个变量；整行删掉也能去掉（写成 '' 即空）。"
+  ],
+  "__变量": {
+    "--pr-canvas": "画布底色（导出图片时的底色也取它）",
+    "--pr-card-bg": "卡片 / 分类的承载面底色",
+    "--pr-texture": "画布网格线颜色（endfield 骨架的 24px 网格）",
+    "--pr-font-ui": "正文字体（名称 / 说明）；量尺也读它，所以改字体不会让名称列宽度量歪",
+    "--pr-font-mono": "编号 / 金额 / 日期 / 表头用的等宽字体",
+    "--pr-ink": "主要文字与线条色",
+    "--pr-ink-2": "次级文字（说明、备注）",
+    "--pr-ink-dim": "更弱的信息（表头、单位）",
+    "--pr-ink-soft": "编号、角标这类最浅的字",
+    "--pr-rule": "实线（分类框、行分隔）",
+    "--pr-rule-soft": "虚线 / 更浅的分隔线",
+    "--pr-lime": "强调色（终末地用 lime：卡片左条、角块、价格右竖线）",
+    "--pr-accent": "顶边三色条的第一段",
+    "--pr-accent-2": "顶边三色条的第三段",
+    "--pr-head-bg": "分类头 / 卡片头的底色（默认透明；想做成色块条就改它）",
+    "--pr-head-fg": "分类头 / 卡片头的文字色",
+    "--pr-no-bg": "编号列的底色（默认透明；可以做成小方块）",
+    "--pr-no-fg": "编号列的文字色",
+    "--pr-price-bg": "价格列的底色（默认透明；可以做成价签）",
+    "--pr-price-fg": "价格列的文字色",
+    "--pr-meta-bg": "店铺信息条的底色",
+    "--pr-meta-fg": "店铺信息条的文字色",
+    "--pr-meta-edge": "店铺信息条的边框色",
+    "--pr-overlay": "背景图蒙版色（加过画布背景图时压在图上那层）",
+    "--pr-deco-head": "画布左上角那行眉标文字；值是带引号的字符串，例如 --pr-deco-head: '// 价目工单 · NO.007';",
+    "--pr-deco-tag": "卡片区左下角的工单编号；同样是带引号的字符串，例如 --pr-deco-tag: '// 第 007 号';"
+  },
+  "__软限制": [
+    "画布图层越丰富，越要检查 .pr-content 的透明区域和卡片实底，避免文字局部对比不足。",
+    "价格列 .pr-ef-pr 是固定 84px、名称列宽度由 JS 量出来后写进 --pr-ef-nm-w：别给这两列写死宽度，会挤掉说明列。",
+    "导出的 PNG 底色取 --pr-canvas：不建议设成透明，否则导出的图背景是空的。",
+    "皮肤规则的特异性已经比内置高一档（三连类），一般不用写 !important；写了会让用户之后切主题更难覆盖。",
+    "--pr-deco-head / --pr-deco-tag 必须保持「带引号的字符串」，写错会退化成空字符串，那行装饰文字直接消失。",
+    "建议通过 theme.appearance 设置圆角，普通 CSS 圆角会被全局直角样式覆盖。",
+    "骨架（表格 / 卡片）由 theme.base 决定，不要试图用 CSS 把表格改成卡片：导出走 html2canvas，重排结构很容易错位。"
+  ],
+  "__安全边界": [
+    "可以改：颜色、字体、字重、字距、边框、背景、伪元素装饰（不占布局的）。",
+    "圆角和字号由自定义面板的部件样式设置，字号过大会使长文字换行。",
+    "不要改：宽高 / padding / margin —— 画布按固定尺寸导出。",
+    "不要用：position: fixed / sticky、display: grid、clip-path —— html2canvas 导出会错位或丢内容。",
+    "保持 .pr-content 高于背景层与画布伪元素。仅在文字后方和卡片外露区域展示全幅装饰。",
+    "骨架由 theme.base 决定（classic 表格 / endfield 卡片），皮肤可以改外观，不能重排结构。"
+  ],
+  "theme": {
+    "label": "望海 · 朝汐价目表",
+    "base": "endfield",
+    "tone": "light",
+    "css": "/* 望海 · 朝汐 | 服务价目海报。卡片使用 endfield 骨架。 */\n:scope {\n  --pr-canvas: #f8f1df;\n  --pr-card-bg: #fffdf5;\n  --pr-texture: #d9d0b9;\n  --pr-font-ui: \"Microsoft YaHei\", \"PingFang SC\", sans-serif;\n  --pr-font-mono: \"Consolas\", \"Cascadia Mono\", monospace;\n  --pr-ink: #133843;\n  --pr-ink-2: #3e6065;\n  --pr-ink-dim: #466973;\n  --pr-ink-soft: #62797a;\n  --pr-rule: #87a19e;\n  --pr-rule-soft: #d1ded5;\n  --pr-lime: #f15c30;\n  --pr-accent: #173c46;\n  --pr-accent-2: #efa557;\n  --pr-head-bg: transparent;\n  --pr-head-fg: #103a45;\n  --pr-no-bg: transparent;\n  --pr-no-fg: #668080;\n  --pr-price-bg: transparent;\n  --pr-price-fg: #b33818;\n  --pr-meta-bg: #133843;\n  --pr-meta-fg: #fff8e6;\n  --pr-meta-edge: #133843;\n  --pr-overlay: rgba(248,241,223,.84);\n  --pr-deco-head: \"服务价目表\";\n  --pr-deco-tag: \"COASTLINE   /   SERVICE DIRECTORY\";\n  border-color: var(--pr-ink);\n  font-family: var(--pr-font-ui);\n}\n/* 横幅上的署名、主标题和纸面细节均为装饰，保留原来的卡片流。 */\n:scope::before {\n  content: \"WANGHAI    /    PRICE LIST\"; top: 21px; left: 212px;\n  background: none; color: var(--pr-ink-dim); font: 700 11px var(--pr-font-mono); letter-spacing: 2px;\n}\n:scope::after {\n  color: var(--pr-ink); top: 9px; font: 900 26px \"SimSun\", \"Songti SC\", serif;\n  letter-spacing: 5px; text-shadow: .4px 0 var(--pr-ink);\n}\n.pr-ef-deco, .pr-content::before, .pr-content::after, .pr-ef-card-deco,\n.pr-ef-card::before, .pr-ef-card::after, .pr-ef-card-head::before, .pr-ef-card-head::after,\n.pr-ef-cat::before, .pr-ef-pr::after, .pr-shop-info::after, .pr-shop-tail::before { opacity: 0; }\n.pr-shop-info {\n  box-shadow: -12px 0 var(--pr-meta-bg), -15px 0 var(--pr-lime), 12px 0 var(--pr-meta-bg);\n  background: var(--pr-meta-bg); color: var(--pr-meta-fg); border-color: var(--pr-meta-edge);\n}\n.pr-shop-label { color: var(--pr-meta-fg); font-weight: 500; opacity: .88; }\n.pr-shop-val { color: var(--pr-meta-fg); letter-spacing: 1px; }\n.pr-shop-tail { box-shadow: none; background: transparent; border-color: var(--pr-rule); }\n.pr-shop-tail .pr-shop-label, .pr-shop-tail .pr-shop-val { color: var(--pr-ink); }\n.pr-ef-card, .pr-cat { background-image: none; border-color: #b9c9c1; box-shadow: inset 3px 0 var(--pr-ink); }\n.pr-ef-card.wide { box-shadow: inset 3px 0 var(--pr-lime); }\n.pr-ef-card-head, .pr-cat-head { border-color: var(--pr-rule); }\n.pr-ef-cat { color: var(--pr-lime); font-weight: 900; font-size: 13px; }\n.pr-ef-cat-name { font: 900 16px \"SimSun\", serif; letter-spacing: 2px; }\n.pr-ef-item { border-bottom-style: solid; }\n.pr-ef-no { color: var(--pr-no-fg); font-weight: 400; }\n.pr-ef-nm { font-weight: 700; }\n.pr-ef-note { color: var(--pr-ink-2); font-style: normal; }\n.pr-ef-note::after { opacity: .25; }\n.pr-ef-pr { font-weight: 800; }\n.pr-ef-unit { color: var(--pr-ink-dim); font-size: 11px; }\n.pr-ef-cards::before { content: none; }\n.pr-sign { position: relative; }\n.pr-sign::before {\n  content: var(--pr-deco-tag); position: absolute; left: 0; bottom: 0;\n  color: var(--pr-ink-dim); font: 10px var(--pr-font-mono); letter-spacing: 1.5px;\n}\n.pr-sign-name { font-weight: 700; letter-spacing: 2px; }",
+    "appearance": {
+      "text/prefix": "N°",
+      "part/价格数字//font-size": "16px",
+      "part/价格数字//font-weight": "800"
+    }
+  },
+  "background": {
+    "label": "朝汐 · 海岸日出",
+    "tone": "light",
+    "css": ":scope {\n  background-color: var(--pr-canvas);\n  background-image: url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22900%22%20height%3D%2280%22%20viewBox%3D%220%200%20900%2080%22%20preserveAspectRatio%3D%22none%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22sky%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%23f8f1df%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ffdbad%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22mist%22%3E%3Cstop%20offset%3D%22.26%22%20stop-color%3D%22%23f8f1df%22%2F%3E%3Cstop%20offset%3D%22.49%22%20stop-color%3D%22%23f8f1df%22%20stop-opacity%3D%220%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22sea%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%2372908c%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23173c46%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20fill%3D%22url(%23sky)%22%20d%3D%22M0%200H900V80H0z%22%2F%3E%3Ccircle%20cx%3D%22619%22%20cy%3D%2237%22%20r%3D%2230%22%20fill%3D%22%23ee572c%22%2F%3E%3Ccircle%20cx%3D%22619%22%20cy%3D%2237%22%20r%3D%2234%22%20stroke%3D%22%23ee572c%22%20stroke-opacity%3D%22.55%22%20fill%3D%22none%22%2F%3E%3Cpath%20fill%3D%22%23fff3cd%22%20opacity%3D%22.65%22%20d%3D%22M287%2022h108l-57%202zM481%2032h82l-31%202zM650%2018h123l-82%202zM551%2043h86l-35%202z%22%2F%3E%3Cpath%20fill%3D%22%23c9bfa4%22%20d%3D%22M207%2063l62-20%2018%202%2041-13%2037%209%2018-2%2032%2011%2038-12%2016%204%2017-2%2030%2010%2044-5%2032%209%2064-14%2019%204%2051-17%2029%2010%2066-14%2095%2035v16H207z%22%2F%3E%3Cpath%20fill%3D%22%2372908c%22%20d%3D%22M221%2069l94-21%2038%203%2034-9%2046%2011%2039-3%2012%204%2078%206%20101-9%2037-11%2033%204%2035-13%2031%2012%20101-21v50z%22%2F%3E%3Cpath%20fill%3D%22url(%23sea)%22%20d%3D%22M200%2060H900V80H200z%22%2F%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22%23fff3cd%22%20stroke-width%3D%22.7%22%20opacity%3D%22.55%22%20d%3D%22M360%2062h4M503%2075h5M646%2070h6M789%2065h7M392%2078h8M535%2073h9M678%2068h10M821%2063h11M424%2076h12M567%2071h4M710%2066h5M853%2079h6M456%2074h7M599%2069h8M742%2064h9M885%2077h10M488%2072h11M631%2067h12M774%2062h4M377%2075h5M520%2070h6M663%2065h7M806%2078h8M409%2073h9M552%2068h10M695%2063h11M838%2076h12M441%2071h4M584%2066h5M727%2079h6M870%2074h7M473%2069h8M616%2064h9M759%2077h10M362%2072h11M505%2067h12M648%2062h4M791%2075h5M394%2070h6M537%2065h7M680%2078h8M823%2073h9M426%2068h10M569%2063h11M712%2076h12M855%2071h4%22%2F%3E%3Cpath%20fill%3D%22%23ee572c%22%20opacity%3D%22.87%22%20transform%3D%22translate(619%200)%22%20d%3D%22M-32%2060h64l-29%202h-16zM-18%2064h45l-40%201zM-27%2067h40l-30%201zM-6%2070h27l-21%201zM-17%2074H9l-21%201zM-10%2078h26v1h-26z%22%2F%3E%3Cpath%20fill%3D%22%23173c46%22%20d%3D%22M900%2036l-30%208-9%205-36-2-12%204-23-1-37%208-21%201-11%206-34%203-37%2012h250zM200%2035l111%2017%2022-2%2028%208%2031%201%2024%205%2029%202%2034%2014H200z%22%2F%3E%3Cpath%20fill%3D%22url(%23mist)%22%20d%3D%22M0%200H900V80H0z%22%2F%3E%3Cg%20transform%3D%22translate(798%200)%22%3E%3Cpath%20fill%3D%22%23173c46%22%20d%3D%22M-32%2062l16-7%2011-1%208-5%2025%207%2010%206zM-6%2055l3-28h6l3%2028zM-5%2026h10v3H-5zM-4%2025v-6l4-4%204%204v6z%22%2F%3E%3Cpath%20fill%3D%22%23fff3cd%22%20d%3D%22M-2%2030h3l1%2020h-6zM-3%2020h6v5h-6z%22%2F%3E%3Cpath%20fill%3D%22%23ee572c%22%20d%3D%22M-3%2035h5v5h-6zM-6%2019l6-5%206%205z%22%2F%3E%3Cpath%20stroke%3D%22%23173c46%22%20d%3D%22M0%2015V9M-5%2025H5%22%2F%3E%3C%2Fg%3E%3Cpath%20stroke%3D%22%23173c46%22%20fill%3D%22none%22%20stroke-width%3D%221.4%22%20d%3D%22M498%2017q5-1%209%203%202-5%208-6M523%2023q4-2%207%201%202-4%206-4M484%2027q4-1%206%202%202-4%206-5%22%2F%3E%3C%2Fsvg%3E\");\n  background-position: right -10px;\n  background-size: 690px 61px;\n  background-repeat: no-repeat;\n}"
+  }
+}

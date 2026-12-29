@@ -3,8 +3,14 @@
     <div class="local-header">
       <div>
         <h2>设置</h2>
-        <p class="desc">应用偏好与开机自启</p>
+        <p class="desc">使用偏好、外观与数据管理</p>
       </div>
+      <button type="button" class="tl-entry-btn guide-trigger" aria-haspopup="dialog" @click="openDrawer('guide')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14" />
+        </svg>
+        使用说明
+      </button>
     </div>
 
     <div class="settings-body">
@@ -191,112 +197,122 @@
       </div>
     </div>
 
-    <!-- 关于弹窗：与项目详情 / 汇报外观同款「右侧抽屉」（Esc / 点遮罩 / 关闭按钮都能关） -->
-    <div class="modal-mask" v-if="aboutOpen" @click.self="closeAbout">
-      <div class="edit-popup about-popup" role="dialog" aria-modal="true" aria-label="关于">
-        <h4>关于</h4>
+    <dialog v-if="drawer" ref="drawerRef" class="modal-mask settings-mask"
+      aria-labelledby="settings-drawer-title" @cancel.prevent="closeDrawer" @click.self="closeDrawer">
+      <section class="edit-popup settings-drawer" :class="drawer + '-popup'">
+        <header class="drawer-head">
+          <h3 id="settings-drawer-title">{{ drawerTitles[drawer] }}</h3>
+          <button class="cancel-btn" autofocus @click="closeDrawer" title="关闭（Esc）">关闭</button>
+        </header>
 
-        <!-- 先讲「这是什么、什么版本」，再讲人与数据（原来的作者卡占据顶部，主次是反的） -->
-        <div class="about-hero">
-          <img class="about-avatar" :src="avatarUrl" :alt="SIGNATURE" />
-          <div class="about-hero-text">
-            <span class="about-name">
-              {{ APP_NAME_CN }}
-              <span class="about-version mono">v{{ appVersion }}</span>
-            </span>
-            <span class="about-latin mono">{{ APP_NAME }}</span>
+        <template v-if="drawer === 'guide'">
+          <div class="drawer-body guide-body" tabindex="0" aria-label="使用说明正文">
+            <h4>从接单到交付</h4>
+            <ol class="guide-steps">
+              <li>
+                <strong>设置游戏和报价</strong>
+                <p>在「数据管理 → 游戏与服务」中启用游戏。切到「价格数据」，填写服务项目和价格，点「保存修改」。</p>
+              </li>
+              <li>
+                <strong>新增订单或续费</strong>
+                <p>在「新增记录」填写账号、游戏和服务。单次订单选「未完成（单次）」，长期订单选「托管」并填写天数。老客户续费可从项目详情点「续费」。</p>
+              </li>
+              <li>
+                <strong>完成当天任务</strong>
+                <p>在「代肝代办」查看待办，完成后点「确认完成」。也可在「代肝日报」选择托管项目后确认。两处共用进度，执行记录在「代肝记录」中查看。</p>
+              </li>
+              <li>
+                <strong>发送日报和报价</strong>
+                <p>在「代肝日报」填写完成情况和资源，点「导出图片」。报价可在「价格一览」导出图片或打开「文案」，需要组合回复时用「话术速查」。</p>
+              </li>
+            </ol>
+            <h4>常用操作</h4>
+            <dl class="drawer-facts">
+              <dt>确认操作</dt>
+              <dd>带有连点提示的按钮需连续点击 {{ CONFIRM_TIMES }} 次，停顿 {{ CONFIRM_RESET_MS / 1000 }} 秒后重新计数。</dd>
+              <dt>更换皮肤</dt>
+              <dd>先选游戏，再打开「价格一览 → 皮肤」或「代肝日报 → 外观」，导入对应的 JSON 皮肤包。应用会记住每个游戏选用的皮肤。</dd>
+              <dt>备份与恢复</dt>
+              <dd>在「设置 → 数据」点「备份全部数据」。恢复会覆盖现有数据，请先另存一份当前备份。</dd>
+            </dl>
           </div>
-        </div>
-
-        <div class="detail-grid about-grid">
-          <p class="detail-section">应用</p>
-          <div class="detail-field"><span class="dl">版本</span><span class="dv mono">{{ appVersion }}</span></div>
-          <div class="detail-field" v-if="runtimeLabel"><span class="dl">运行环境</span><span class="dv mono">{{ runtimeLabel }}</span></div>
-          <div class="detail-field about-span"><span class="dl">简介</span><span class="dv">{{ APP_TAGLINE }}</span></div>
-
-          <p class="detail-section">数据</p>
-          <div class="detail-field about-span">
-            <span class="dl">存放</span>
-            <span class="dv">全部数据保存在本机应用数据目录，不上传任何服务器</span>
-          </div>
-          <div class="detail-field about-span">
-            <span class="dl">备份</span>
-            <span class="dv">设置页「数据」里的备份 / 恢复会导出一个 JSON 文件，可直接存档</span>
-          </div>
-
-          <p class="detail-section">作者</p>
-          <div class="detail-field">
-            <span class="dl">作者</span>
-            <span class="dv">{{ APP_AUTHOR }} · {{ SIGNATURE }}</span>
-          </div>
-          <div class="detail-field">
-            <span class="dl">B 站</span>
-            <span class="dv about-repo">
-              <span class="about-repo-url">{{ APP_BILI_URL }}</span>
-              <button class="tl-entry-btn" @click="copyTo(APP_BILI_URL, 'bili')" aria-live="polite">{{ copiedKey === 'bili' ? '已复制' : '复制' }}</button>
-            </span>
-          </div>
-          <div class="detail-field about-span">
-            <span class="dl">仓库</span>
-            <span class="dv about-repo">
-              <span class="about-repo-url">{{ APP_REPO_LABEL }}</span>
-              <button class="tl-entry-btn" @click="copyTo(APP_REPO, 'repo')" aria-live="polite">{{ copiedKey === 'repo' ? '已复制' : '复制' }}</button>
-            </span>
-          </div>
-          <div class="detail-field about-span">
-            <span class="dl">签名</span>
-            <span class="dv about-sign-inline">{{ APP_BILI_SIGN }}</span>
-          </div>
-        </div>
-
-        <p class="about-foot">{{ APP_COPYRIGHT }}</p>
-
-        <div class="edit-actions" style="margin-top:16px">
-          <button class="cancel-btn" @click="closeAbout">关闭</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 数据体检：进度与执行记录对不上的托管项目，确认后按记录校正 -->
-    <div class="modal-mask" v-if="healthOpen" @click.self="healthOpen = false">
-      <div class="edit-popup health-popup" role="dialog" aria-modal="true" aria-label="数据体检">
-        <h4>数据体检 · 托管进度</h4>
-        <p class="health-tip">「已完成次数」和执行记录条数对不上时会列在这里。校正以<b>执行记录</b>为准：改项目里的完成次数与剩余次数，不动记录本身；已归档 / 已取消的项目不参与。</p>
-
-        <p class="health-empty" v-if="!healthRows.length">没有发现不一致 —— 进度和执行记录是对得上的。</p>
-
-        <template v-else>
-          <div class="health-list">
-            <div v-for="r in healthRows" :key="r.id" class="health-item">
-              <div class="health-head">
-                <span class="health-name">{{ r.name }}</span>
-                <span class="health-meta mono">{{ r.game }} · {{ r.service }} · {{ r.leftLabel }}</span>
-              </div>
-              <div class="health-nums">
-                <span class="health-num">已完成 <b>{{ r.completed }}</b></span>
-                <span class="health-num">记录 <b>{{ r.records }}</b></span>
-                <span class="health-num">计划 <b>{{ r.planned }}</b></span>
-                <span class="health-diff" :class="r.kind">{{ r.kind === 'over' ? '多记 ' + r.diff + ' 次' : '少记 ' + Math.abs(r.diff) + ' 次' }}</span>
-                <button class="tl-entry-btn" @click="fixOne(r)">按记录校正</button>
-              </div>
-            </div>
-          </div>
-          <div class="health-foot">
-            <button class="tl-entry-btn" :style="healthFixAllStyle" @click="fixAll">{{ healthFixAllLabel }}</button>
-          </div>
+          <footer class="drawer-foot">
+            <span>托管任务每天 {{ resetTimeValue }} 刷新，可在「使用偏好」中调整。</span>
+            <span>v{{ appVersion }}</span>
+          </footer>
         </template>
 
-        <div class="edit-actions" style="margin-top:16px">
-          <button class="cancel-btn" @click="healthOpen = false">关闭</button>
-        </div>
-      </div>
-    </div>
+        <template v-else-if="drawer === 'about'">
+          <div class="drawer-body">
+            <div class="about-hero">
+              <img class="about-avatar" :src="avatarUrl" :alt="SIGNATURE" />
+              <div class="about-hero-text">
+                <span class="about-name">{{ APP_NAME_CN }} <span class="about-version">v{{ appVersion }}</span></span>
+                <span class="about-latin">{{ APP_NAME }}</span>
+              </div>
+            </div>
+            <p class="about-intro">{{ APP_TAGLINE }}</p>
+            <h4>应用与数据</h4>
+            <dl class="drawer-facts">
+              <template v-if="runtimeLabel"><dt>运行环境</dt><dd>{{ runtimeLabel }}</dd></template>
+              <dt>数据存放</dt><dd>本机应用数据目录</dd>
+              <dt>备份与恢复</dt><dd>在设置页的「数据」中导出 JSON 文件，需要时可从该文件恢复。</dd>
+            </dl>
+            <h4>作者与项目</h4>
+            <dl class="drawer-facts">
+              <dt>作者</dt><dd>{{ APP_AUTHOR }} · {{ SIGNATURE }}</dd>
+              <dt>签名</dt><dd>{{ APP_BILI_SIGN }}</dd>
+              <dt>B 站</dt>
+              <dd class="about-repo">
+                <span>{{ APP_BILI_URL }}</span>
+                <button class="tl-entry-btn" @click="copyTo(APP_BILI_URL, 'bili')" aria-label="复制 B 站链接" aria-live="polite">{{ copiedKey === 'bili' ? '已复制' : '复制' }}</button>
+              </dd>
+              <dt>代码仓库</dt>
+              <dd class="about-repo">
+                <span>{{ APP_REPO_LABEL }}</span>
+                <button class="tl-entry-btn" @click="copyTo(APP_REPO, 'repo')" aria-label="复制仓库链接" aria-live="polite">{{ copiedKey === 'repo' ? '已复制' : '复制' }}</button>
+              </dd>
+            </dl>
+          </div>
+          <footer class="drawer-foot">{{ APP_COPYRIGHT }}</footer>
+        </template>
+
+        <template v-else>
+          <div class="drawer-body">
+            <div class="health-summary">
+              <strong role="status">{{ healthRows.length ? healthRows.length + ' 个项目的进度与记录不一致' : '托管进度与执行记录一致' }}</strong>
+              <p>只检查托管项目，已归档和已取消的项目不参与。校正时按执行记录更新完成次数和剩余次数，保留原始记录。</p>
+            </div>
+            <p class="health-empty" v-if="!healthRows.length">本次检查没有需要校正的项目。</p>
+            <div v-else class="health-list">
+              <article v-for="r in healthRows" :key="r.id" class="health-item">
+                <div class="health-head">
+                  <strong>{{ r.name }}</strong>
+                  <span class="health-diff" :class="r.kind">{{ r.kind === 'over' ? '多记 ' + r.diff + ' 次' : '少记 ' + Math.abs(r.diff) + ' 次' }}</span>
+                </div>
+                <p class="health-meta">{{ [r.game, r.service, r.leftLabel].filter(Boolean).join(' · ') }}</p>
+                <div class="health-nums">
+                  <span>计划 <b>{{ r.planned }}</b></span>
+                  <span>已完成 <b>{{ r.completed }}</b></span>
+                  <span>执行记录 <b>{{ r.records }}</b></span>
+                  <button class="tl-entry-btn" :aria-label="'按记录校正 ' + r.name" @click="fixOne(r)">按记录校正</button>
+                </div>
+              </article>
+            </div>
+          </div>
+          <footer class="drawer-foot" v-if="healthRows.length">
+            <span>全部校正需连续点击 {{ CONFIRM_TIMES }} 次确认</span>
+            <button class="tl-entry-btn" :style="healthFixAllStyle" @click="fixAll">{{ healthFixAllLabel }}</button>
+          </footer>
+        </template>
+      </section>
+    </dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useConfirmClick, CONFIRM_TIMES } from '@/composables/useConfirmClick.js'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { useConfirmClick, CONFIRM_TIMES, CONFIRM_RESET_MS } from '@/composables/useConfirmClick.js'
 import { useGlobalTheme } from '@/composables/useGlobalTheme.js'
 import { resetTime as readResetTime, writeResetTime } from '@/utils/date.js'
 import { isSoundEnabled, setSoundEnabled } from '@/utils/sound.js'
@@ -335,18 +351,28 @@ const runtimeLabel = computed(() => {
 // 头像在 public/ 里，用 BASE_URL 拼接：dev=「/」，打包(file://)=「./」，两种都能取到
 const avatarUrl = ((import.meta.env && import.meta.env.BASE_URL) || './') + APP_AVATAR
 
-// ══════ 关于弹窗 ══════
-const aboutOpen = ref(false)
-function openAbout() { aboutOpen.value = true }
-function closeAbout() { aboutOpen.value = false }
-function onAboutKeydown(e) { if (e.key === 'Escape' && aboutOpen.value) closeAbout() }
-onMounted(() => window.addEventListener('keydown', onAboutKeydown))
-onUnmounted(() => window.removeEventListener('keydown', onAboutKeydown))
+// 使用原生模态层管理焦点与 Esc，关闭后回到入口按钮。
+const drawerTitles = { guide: '使用说明', about: '关于本应用', health: '数据体检 · 托管进度' }
+const drawer = ref('')
+const drawerRef = ref(null)
+async function openDrawer(kind) {
+  drawer.value = kind
+  await nextTick()
+  drawerRef.value?.showModal()
+}
+function openAbout() { openDrawer('about') }
+function closeDrawer() {
+  drawerRef.value?.close()
+  drawer.value = ''
+  copiedKey.value = ''
+  healthFixCfm.reset('health-all')
+}
 
 // 复制地址（B 站空间 / 仓库）：Electron 没有 openExternal 通道，做成复制更实际。
 // 复制实现（含 file:// 下的 execCommand 回退）统一在 utils/clipboard.js。
 const copiedKey = ref('')
 let copyTimer = null
+onUnmounted(() => clearTimeout(copyTimer))
 async function copyTo(text, key) {
   if (!(await copyText(text))) return
   copiedKey.value = key
@@ -454,14 +480,14 @@ function quitApp() {
 
 // ── 数据体检：进度 ≠ 执行记录的项目，确认后按记录校正 ──
 // 只看不改：打开时现算一遍；校正后才重新体检一遍，没改动的不会出现在列表里。
-const healthOpen = ref(false)
 const healthRows = ref([])
 function openHealth() {
   healthRows.value = inspectHosts()
-  healthOpen.value = true
+  openDrawer('health')
 }
 function refreshHealth() { healthRows.value = inspectHosts() }
 function fixOne(row) {
+  healthFixCfm.reset('health-all')
   applyRecordTruth([row.id])
   refreshHealth()
 }
@@ -479,13 +505,13 @@ function fixAll() {
 </script>
 
 <style scoped>
-.settings-page .settings-body { max-width: 1200px; margin: 0 auto; padding: 24px; }
-.settings-page .setting-row { gap: 24px; padding: 20px 0; border-bottom-color: var(--rule-soft); }
+.settings-page .settings-body { max-width: 1280px; margin: 0 auto; padding: 18px var(--page-gutter); }
+.settings-page .setting-row { gap: 16px; padding: clamp(12px, 1.55vh, 18px) 0; border-bottom-color: var(--rule-soft); }
 .settings-page .setting-info { gap: 6px; min-width: 0; flex: 1 1 auto; }
 .settings-page .setting-label { font-size: 14px; }
 html[data-theme] .settings-page .setting-hint,
 html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 1.6; color: var(--text-primary); opacity: .8; }
-.settings-page .setting-row-themes { align-items: stretch; flex-direction: column; gap: 16px; }
+.settings-page .setting-row-themes { align-items: stretch; flex-direction: column; gap: 12px; }
 .settings-page .theme-picker { display: grid; width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .theme-preview-option {
   min-width: 0; padding: 8px; text-align: left; cursor: pointer;
@@ -517,22 +543,25 @@ html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 
   gap: 28px;
   align-items: start;
 }
-.settings-page .settings-col { min-width: 0; }
+.settings-page .settings-col {
+  min-width: 0; padding: 16px 18px; background: var(--surface-raised);
+  border: 1px solid var(--border-color);
+}
 .settings-page .settings-group-title {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
+  font-weight: 800;
   letter-spacing: 2px;
-  opacity: .5;
-  padding-bottom: 6px;
+  padding-bottom: 9px;
   border-bottom: 2px solid var(--border-color);
 }
-.settings-page .settings-group-title-spaced { margin-top: 20px; }
+.settings-page .settings-group-title-spaced { margin-top: 12px; }
 /* 每组最后一行不画底边，交给分组标题的粗线分隔 */
 .settings-page .settings-col > .setting-row:last-child { border-bottom: none; }
 
 /* ── 危险操作：描边区块 + 两个按钮并排 ── */
 .settings-page .settings-danger {
-  margin-top: 24px;
+  margin-top: 16px;
   padding: 10px 12px 12px;
   border: 2px solid var(--border-color);
   background: var(--surface-sunken, transparent);
@@ -543,7 +572,7 @@ html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 
   opacity: .9;
 }
 .settings-page .settings-danger-actions { display: flex; gap: 10px; margin-top: 10px; }
-.settings-page .settings-danger-actions .quit-btn { flex: 1 1 0; width: auto; }
+.settings-page .settings-danger-actions .quit-btn { flex: 1 1 0; width: auto; min-width: 0; padding-inline: 6px; white-space: nowrap; font-size: 12px; }
 
 @media (max-width: 1000px) {
   .settings-page .settings-columns { grid-template-columns: minmax(0, 1fr); gap: 20px; }
@@ -577,42 +606,65 @@ html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 
 }
 .settings-page .setting-time-input::-webkit-calendar-picker-indicator { opacity: .7; cursor: pointer; }
 
-/* ── 关于弹窗：与「项目详情 / 汇报外观」同一套右侧抽屉，这里只补头像与信息排版 ── */
-/* ── 信息区：单列，每条信息独立一行（两列并排会让人先读左边再跳回右边） ── */
-.about-popup { max-height: 84vh; }
-.about-popup .about-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px 0;
+/* 设置抽屉共用页头、独立滚动区和底栏。留出桌面窗口标题栏。 */
+.settings-mask {
+  inset: 0; margin: 0; max-width: none; max-height: none;
+  border: 0; overflow: hidden;
 }
-.about-popup .about-grid .detail-section { grid-column: 1 / -1; }
-.about-popup .about-grid .about-span { grid-column: 1 / -1; }
-.about-popup .about-grid .detail-field { min-width: 0; }
-.about-popup .about-grid .dv { min-width: 0; word-break: break-word; }
-
-/* ── 数据体检弹窗 ── */
-.health-popup { width: 620px; max-width: calc(100vw - 48px); max-height: 84vh; }
-.health-tip { margin: 0 0 10px; font-size: 12px; line-height: 1.7; opacity: 0.7; }
-.health-empty { margin: 0; font-size: 12px; opacity: 0.6; }
-.health-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
-.health-item { border: 1px solid var(--border-color); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
-.health-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.health-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.health-meta { font-size: 11px; opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.health-nums { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
-.health-num b { font-variant-numeric: tabular-nums; }
-.health-diff.over { color: #d9534f; }
-.health-diff.under { color: #b8860b; }
-.health-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
-
-.about-hero {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 2px 0 12px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--border-color);
+.settings-mask::backdrop { background: transparent; }
+.settings-mask .edit-popup.settings-drawer {
+  padding: 0; height: 100%; max-height: 100%; overflow: hidden;
+  display: flex; flex-direction: column; background: var(--surface-raised);
 }
+.settings-mask .edit-popup.settings-drawer::before { content: none; }
+.drawer-head, .drawer-foot {
+  display: flex; flex: none; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 14px 22px; background: var(--bg-secondary);
+}
+.drawer-head { border-bottom: 1px solid var(--border-color); }
+.drawer-head h3 { margin: 0; font-size: 17px; }
+.drawer-head .cancel-btn { flex: none; min-width: 76px; }
+.drawer-foot { font-size: 12px; line-height: 1.6; border-top: 1px solid var(--border-color); }
+.drawer-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; padding: 20px 22px; }
+.drawer-body h4 { margin: 22px 0 0; padding-bottom: 9px; border-bottom: 2px solid var(--border-color); }
+.guide-body { user-select: text; }
+.guide-body h4:first-child { margin-top: 0; }
+.guide-steps { list-style: none; margin: 0; padding: 0; counter-reset: guide; }
+.guide-steps li { position: relative; padding: 13px 0 0 40px; counter-increment: guide; }
+.guide-steps li::before {
+  content: counter(guide, decimal-leading-zero); position: absolute; left: 0; top: 13px;
+  padding: 3px 6px; font: 700 12px/1.4 var(--font-mono);
+  background: var(--text-primary); color: var(--surface-raised);
+}
+.guide-steps strong { font-size: 14px; line-height: 1.6; }
+.guide-steps p { margin: 3px 0 0; font-size: 13px; line-height: 1.7; }
+.guide-body .drawer-facts dd { display: block; }
+.drawer-facts {
+  display: grid; grid-template-columns: 88px minmax(0,1fr); margin: 0;
+  font-size: 13px; line-height: 1.65;
+}
+.drawer-facts dt, .drawer-facts dd {
+  display: flex; align-items: center; margin: 0; padding: 10px 0;
+  border-bottom: 1px solid var(--rule-soft); overflow-wrap: anywhere;
+}
+.drawer-facts dt { font-weight: 700; font-size: 12px; }
+.about-repo { gap: 12px; justify-content: space-between; font: 12px/1.6 var(--font-mono); }
+.about-repo span { min-width: 0; user-select: text; }
+.about-repo button { min-width: 72px; justify-content: center; }
+.health-summary { background: var(--bg-secondary); padding: 14px 16px; border-left: 4px solid var(--text-primary); }
+.health-summary strong { font-size: 15px; }
+.health-summary p, .health-empty, .about-intro { margin: 8px 0 0; font-size: 13px; line-height: 1.7; }
+.health-empty { padding: 24px 0; text-align: center; }
+.health-item { padding: 18px 0; border-bottom: 1px solid var(--border-color); }
+.health-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.health-head strong { font-size: 15px; overflow-wrap: anywhere; }
+.health-diff { flex: none; font-weight: 800; font-size: 13px; }
+.health-diff.over { border-bottom: 3px solid #d9534f; }
+.health-diff.under { border-bottom: 3px solid #b8860b; }
+.health-meta { font-size: 12px; opacity: .8; margin: 5px 0 12px; overflow-wrap: anywhere; }
+.health-nums { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) auto; align-items: center; gap: 12px; font-size: 12px; }
+.health-nums b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.about-hero { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
 .about-avatar {
   width: 56px;
   height: 56px;
@@ -647,25 +699,6 @@ html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 
   letter-spacing: .14em;
   text-transform: uppercase;
   opacity: .62;
-}
-.about-sign-inline { font-size: 12px; line-height: 1.7; opacity: .8; }
-.about-repo { display: inline-flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
-.about-repo-url {
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.about-foot {
-  margin: 16px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--rule-soft, var(--border-color));
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.6;
-  opacity: .55;
 }
 @media (max-width: 1000px) {
   .settings-page .theme-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-flow: row; }

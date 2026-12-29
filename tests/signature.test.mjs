@@ -18,7 +18,7 @@ test('价格表画布带个人标签，且随导出一起带出', () => {
   assert.match(page, /const SIGNATURE = APP_SIGN/, '价格页引用统一的署名常量')
   // 署名节点在 .pr-content 里（画布内），不是 .rp-no-export
   assert.match(page, /<div class="pr-sign" :class="\{ 'pr-sign-ef': isEf \}">/, '署名节点在画布内')
-  assert.match(page, /class="pr-sign-name">\{\{ SIGNATURE \}\}/, '署名用同一个标签')
+  assert.match(page, /class="pr-sign-name">\{\{ priceText\('signature', SIGNATURE\) \}\}/, '画布未自定义署名时使用统一标签')
   assert.equal(/pr-sign[^>]*rp-no-export/.test(page), false, '署名不能被排除在导出之外')
   // 两套外观都有配色（原版灰字 + 终末地等宽小字）
   assert.match(page, /\.pr-sign\s*\{[\s\S]{0,200}justify-content: flex-end/, '署名右对齐')

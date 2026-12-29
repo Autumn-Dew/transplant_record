@@ -1,9 +1,9 @@
 <template>
-  <div class="local-music" :class="{ entered: entered }">
+  <div class="local-music script-page" :class="{ entered: entered }">
     <div class="local-header">
       <div>
         <h2>话术速查</h2>
-        <p class="desc">模板里用 {变量} 摆内容，下面是填好的成品，直接复制</p>
+        <p class="desc">选择项目后，模板中的变量会自动替换为项目内容</p>
       </div>
       <div class="sc-head-tools">
         <button class="sc-btn-sm" title="信誉链接与联系方式" @click="settingsOpen = true">设置</button>
@@ -30,6 +30,7 @@
           >{{ g.name }}<em>{{ g.services.length }}</em></button>
         </div>
 
+        <input class="sc-project-search" type="search" v-model="projectFilter" placeholder="搜索当前游戏的分类或项目" aria-label="搜索当前游戏的分类或项目" @keydown.esc.stop="projectFilter = ''" />
         <div class="sc-side-body">
           <div v-for="c in visibleCats" :key="c.cat" class="sc-cat-row">
             <div class="sc-cat-label">
@@ -47,7 +48,8 @@
               >{{ s.name }}<em v-if="s.price !== '' && s.price != null">{{ s.price }}r</em></button>
             </div>
           </div>
-          <p v-if="!visibleProjects.length" class="sc-empty-hint">
+          <p v-if="projectFilter && !visibleCats.length" class="sc-empty-hint">没有匹配的项目</p>
+          <p v-else-if="!visibleProjects.length" class="sc-empty-hint">
             {{ projectCount ? '这个游戏还没有项目。' : '数据管理里还没有项目 —— 先去加一条。' }}
           </p>
         </div>
@@ -65,7 +67,7 @@
           </button>
         </div>
 
-        <pre class="sc-preview" :class="{ 'is-empty': !previewText.trim() }">{{ previewText || '模板还是空的 —— 在下面写点内容，或点「插入变量」' }}</pre>
+        <pre class="sc-preview" tabindex="0" aria-label="话术预览" :class="{ 'is-empty': !previewText.trim() }">{{ previewText || '在下方编写模板，或点「插入变量」' }}</pre>
 
         <!-- 模板在下：用 {变量} 决定内容与顺序 -->
         <div class="sc-block-head is-template">
@@ -91,6 +93,7 @@
             ref="tplRef"
             v-model="template"
             class="sc-textarea"
+            aria-label="话术模板"
             spellcheck="false"
             placeholder="例如：{service}{price}r，板板好这里{sign}～可接{games}{price_list}"
             @input="scheduleSave"
@@ -298,11 +301,15 @@ watch(gameGroups, (list) => {
 }, { immediate: true })
 const activeGroup = computed(() => gameGroups.value.find(g => g.id === activeGameId.value) || null)
 const visibleProjects = computed(() => (activeGroup.value && activeGroup.value.services) || [])
+const projectFilter = ref('')
+watch(activeGameId, () => { projectFilter.value = '' })
 const visibleCats = computed(() => {
+  const needle = projectFilter.value.trim().toLowerCase()
   const order = []
   const map = new Map()
   for (const s of visibleProjects.value) {
     const cat = s.cat || '未分类'
+    if (needle && ![cat, s.name].some(text => String(text).toLowerCase().includes(needle))) continue
     if (!map.has(cat)) { map.set(cat, []); order.push(cat) }
     map.get(cat).push(s)
   }
@@ -480,14 +487,13 @@ function saveContact() {
 <style scoped>
 .sc-head-tools { display: flex; align-items: center; gap: 8px; }
 
-/* ── 左右两栏：左栏放项目按钮（要宽），右栏是模板 + 预览 ──
-   align-items: stretch + 同一套 max-height：两栏等高，底部落在一条线上 */
+.script-page { display: flex; flex-direction: column; overflow: hidden; }
 .sc-layout {
-  display: grid;
-  grid-template-columns: 460px minmax(0, 1fr);
-  gap: 22px;
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: clamp(300px, 32%, 460px) minmax(0, 1fr);
+  gap: 18px;
   align-items: stretch;
-  padding: 14px 22px 24px;
+  padding: 16px var(--page-gutter);
   box-sizing: border-box;
 }
 
@@ -496,9 +502,7 @@ function saveContact() {
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16));
   background: var(--surface-raised);
   display: flex; flex-direction: column;
-  /* 与右栏同一个固定上限：两侧底边永远在同一条线上 */
-  height: calc(100vh - 160px);
-  max-height: calc(100vh - 160px);
+  min-height: 0;
 }
 .sc-side-head {
   display: flex; align-items: baseline; gap: 8px;
@@ -522,6 +526,14 @@ function saveContact() {
 .sc-game-btn.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .sc-game-btn.active em { opacity: 0.85; }
 
+.sc-project-search {
+  margin: 10px 12px 0; flex: none; min-width: 0; height: 32px; padding: 0 10px; color: var(--text-primary);
+  background: var(--bg-secondary); border: 1px solid var(--border-color); font-size: 13px;
+}
+.sc-side .sc-game-tabs { max-height: 128px; overflow-y: auto; scrollbar-width: thin; }
+.sc-side .sc-side-body { scrollbar-width: thin; min-height: 0; }
+.sc-side .sc-cat-label { font-size: 13px; opacity: 1; }
+.sc-side .sc-proj-btn { min-height: 32px; max-width: 100%; overflow-wrap: anywhere; }
 .sc-side-body { padding: 10px 12px 12px; overflow-y: auto; flex: 1; }
 .sc-cat-row { margin-bottom: 12px; }
 .sc-cat-row:last-child { margin-bottom: 0; }
@@ -550,10 +562,9 @@ function saveContact() {
 
 /* ══ 右栏 ══ */
 .sc-main {
-  min-width: 0;
-  /* 与左栏同一个固定上限（不是随内容伸缩） */
-  height: calc(100vh - 160px);
-  max-height: calc(100vh - 160px);
+  min-width: 0; min-height: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(172px, 1fr) auto auto auto;
   overflow-y: auto;
 }
 .sc-block-head {
@@ -569,14 +580,14 @@ function saveContact() {
 .sc-block-title { font-size: 13px; font-weight: 800; letter-spacing: 1.6px; }
 .sc-insert, .sc-copy { margin-left: auto; }
 
-/* 模板文本框与预览文本框：本体高度用同一套值（字数统计条在文本框之外，不算进去） */
+/* 保留模板编辑空间，余下高度优先给成品预览。 */
 .sc-editor {
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.2));
   background: var(--surface-raised);
 }
 .sc-editor .sc-textarea {
   display: block; width: 100%; box-sizing: border-box;
-  min-height: 110px; max-height: 24vh;
+  height: clamp(124px, 18vh, 224px); min-height: 110px; max-height: 38vh;
   padding: 12px 14px;
   font-family: inherit; font-size: 13.5px; line-height: 1.9;
   border: none; outline: none; resize: vertical;
@@ -593,8 +604,7 @@ function saveContact() {
 .sc-preview {
   margin: 0;
   padding: 12px 14px;
-  /* 与模板框同一套高度：两个框大小一致 */
-  min-height: 110px; max-height: 24vh;
+  min-height: 0;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
@@ -665,7 +675,6 @@ function saveContact() {
 .sc-manage-actions .sc-btn-sm.is-danger:hover { color: var(--warn); border-color: var(--warn); }
 
 /* ── 快捷按钮编辑弹窗 ── */
-.sc-btn-popup { width: 700px; max-height: 90vh; overflow: auto; }
 .sc-btn-textarea {
   flex: 1; min-width: 0;                /* 撑满标签右侧的宽度（之前没写 flex，被压成 153px） */
   min-height: 160px; max-height: 30vh; resize: vertical; line-height: 1.8;
@@ -681,7 +690,6 @@ function saveContact() {
 .sc-btn-popup .edit-actions .save-btn { flex: 0 0 auto; min-width: 96px; }
 
 /* ── 设置抽屉（只剩基础信息，两列） ── */
-.sc-drawer { width: 560px; }
 .sc-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -700,7 +708,6 @@ function saveContact() {
 .sc-input { font-family: inherit; font-size: 13px; }
 
 /* ── 变量选择弹窗（两个弹窗共用变量网格） ── */
-.sc-var-popup { width: 560px; }
 .sc-var-title { margin: 10px 0 6px; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; opacity: 0.8; }
 .sc-var-grid {
   display: grid;

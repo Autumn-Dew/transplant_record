@@ -1,6 +1,6 @@
 <template>
   <div class="rp-sheet" @paste="onPaste">
-    <div class="local-toolbar rp-toolbar">
+    <div class="local-toolbar rp-toolbar" :class="{ 'has-task': selectedTask }">
       <!-- 上半：所有按钮并排一行 -->
       <div class="rp-toolbar-buttons">
         <button class="rc-global-btn" :disabled="!!busy" @click="exportImage(false)">{{ busy === 'export' ? '导出中…' : templateText('btnExport', '导出图片') }}</button>
@@ -73,7 +73,9 @@
         </span>
       </div>
 
-      <!-- 日报模板面板：改动即时落盘，对这个游戏的所有托管通用 -->
+    </div>
+
+    <!-- 放在工具栏外，避免主题对工具栏的裁切影响抽屉。 -->
     <ReportTemplatePanel
       v-if="templatePanelOpen"
       :draft="currentTpl"
@@ -83,10 +85,6 @@
       @close="templatePanelOpen = false"
       @reset="resetTemplate"
     />
-
-    <!-- 汇报外观：点击后从右侧滑出侧边弹窗（版式与「项目详情」窗口一致），
-           主题与背景两个选择互相独立，也都与应用主题无关 -->
-    </div>
 
     <div class="rp-body">
       <div
@@ -138,9 +136,9 @@
             <SelectBox v-model="selectedTaskId" :options="hostingOptions" placeholder="选择托管项目" width="300px" @change="applyTask" />
           </span>
           <span>{{ templateText('metaPrefix', '托管：第') }}</span><input type="number" class="rp-inp rp-num" :value="hostMeta.day" readonly tabindex="-1" title="第几天跟随所选托管项目；要改请到项目详情里改" />
-          <span>/</span><input type="number" class="rp-inp rp-num" :value="hostMeta.total" readonly tabindex="-1" title="托管天数跟随项目" />
+          <span>{{ look.label('metaSlash', '/') }}</span><input type="number" class="rp-inp rp-num" :value="hostMeta.total" readonly tabindex="-1" title="托管天数跟随项目" />
           <span>{{ templateText('metaDaysSuffix', '天（') }}</span><input type="date" class="rp-inp rp-date-sm" :value="hostMeta.start" readonly tabindex="-1" title="开始日跟随项目" />
-          <span>—</span><input type="date" class="rp-inp rp-date-sm" :value="hostMeta.end" readonly tabindex="-1" title="结束日跟随项目" />
+          <span>{{ look.label('metaDash', '—') }}</span><input type="date" class="rp-inp rp-date-sm" :value="hostMeta.end" readonly tabindex="-1" title="结束日跟随项目" />
           <span>{{ templateText('metaClose', '）') }}</span>
         </div>
 
@@ -152,6 +150,7 @@
           <div
             v-for="card in currentCards"
             :key="card.id"
+            :data-kind="card.kind"
             class="rp-card"
             :class="card.width === 'half' ? 'rp-half' : 'rp-full'"
           >
@@ -169,23 +168,23 @@
                         type="number"
                         class="rp-inp rp-cd-inp"
                         :value="cdValueOf(t)"
-                        placeholder="填写"
+                        :placeholder="look.label('fill', '填写')"
                         @change="setCountdown(t, $event.target.value)"
                       />
-                      <span class="rp-cd-unit">天</span>
+                      <span class="rp-cd-unit">{{ look.label('days', '天') }}</span>
                     </span>
                     <!-- 顺延：两个格子，跨天自动把「变更后」挪成「变更前」 -->
                     <template v-else-if="t.kind === 'roll'">
                       <input
                         :value="rollOf(t).before"
                         class="rp-inp"
-                        placeholder="变更前"
+                        :placeholder="look.label('before', '变更前')"
                         @input="setRollValue(t, 'before', $event.target.value)"
                       />
                       <input
                         :value="rollOf(t).after"
                         class="rp-inp"
-                        placeholder="变更后"
+                        :placeholder="look.label('after', '变更后')"
                         @input="setRollValue(t, 'after', $event.target.value)"
                       />
                     </template>
@@ -194,14 +193,14 @@
                       v-else-if="t.kind === 'oneshot'"
                       :value="t.value"
                       class="rp-inp rp-cell-wide"
-                      placeholder="填写"
+                      :placeholder="look.label('fill', '填写')"
                       @input="setOneshotValue(t, $event.target.value)"
                     />
                     <template v-else-if="t.kind !== 'text'">
-                      <label class="rp-radio"><input type="radio" :name="uid + '_d_' + i" :checked="t.done === true" @change="setRowState('daily', t.label, { done: true })" /><span class="rp-radio-box"></span>完成</label>
-                      <label class="rp-radio"><input type="radio" :name="uid + '_d_' + i" :checked="t.done === false" @change="setRowState('daily', t.label, { done: false })" /><span class="rp-radio-box"></span>未完成</label>
+                      <label class="rp-radio"><input type="radio" :name="uid + '_d_' + i" :checked="t.done === true" @change="setRowState('daily', t.label, { done: true })" /><span class="rp-radio-box"></span>{{ look.label('done', '完成') }}</label>
+                      <label class="rp-radio"><input type="radio" :name="uid + '_d_' + i" :checked="t.done === false" @change="setRowState('daily', t.label, { done: false })" /><span class="rp-radio-box"></span>{{ look.label('undone', '未完成') }}</label>
                     </template>
-                    <input v-else :value="t.value" class="rp-inp rp-cell-wide" placeholder="填写" @input="setRowState('daily', t.label, { value: $event.target.value })" />
+                    <input v-else :value="t.value" class="rp-inp rp-cell-wide" :placeholder="look.label('fill', '填写')" @input="setRowState('daily', t.label, { value: $event.target.value })" />
                   </div>
                   </template>
 
@@ -225,27 +224,27 @@
                         type="number"
                         class="rp-inp rp-cd-inp"
                         :value="cdValueOf(t)"
-                        placeholder="填写"
+                        :placeholder="look.label('fill', '填写')"
                         @change="setCountdown(t, $event.target.value)"
                       />
-                      <span class="rp-cd-unit">天</span>
+                      <span class="rp-cd-unit">{{ look.label('days', '天') }}</span>
                     </span>
                     <template v-else-if="t.kind === 'roll'">
-                      <input :value="rollOf(t).before" class="rp-inp" placeholder="变更前" @input="setRollValue(t, 'before', $event.target.value)" />
-                      <input :value="rollOf(t).after" class="rp-inp" placeholder="变更后" @input="setRollValue(t, 'after', $event.target.value)" />
+                      <input :value="rollOf(t).before" class="rp-inp" :placeholder="look.label('before', '变更前')" @input="setRollValue(t, 'before', $event.target.value)" />
+                      <input :value="rollOf(t).after" class="rp-inp" :placeholder="look.label('after', '变更后')" @input="setRollValue(t, 'after', $event.target.value)" />
                     </template>
                     <input
                       v-else-if="t.kind === 'oneshot'"
                       :value="t.value"
                       class="rp-inp rp-cell-wide"
-                      placeholder="填写"
+                      :placeholder="look.label('fill', '填写')"
                       @input="setOneshotValue(t, $event.target.value)"
                     />
                     <template v-else-if="t.kind !== 'text'">
-                      <label class="rp-radio"><input type="radio" :name="uid + '_w_' + i" :checked="t.done === true" @change="setRowState('weekly', t.label, { done: true })" /><span class="rp-radio-box"></span>完成</label>
-                      <label class="rp-radio"><input type="radio" :name="uid + '_w_' + i" :checked="t.done === false" @change="setRowState('weekly', t.label, { done: false })" /><span class="rp-radio-box"></span>未完成</label>
+                      <label class="rp-radio"><input type="radio" :name="uid + '_w_' + i" :checked="t.done === true" @change="setRowState('weekly', t.label, { done: true })" /><span class="rp-radio-box"></span>{{ look.label('done', '完成') }}</label>
+                      <label class="rp-radio"><input type="radio" :name="uid + '_w_' + i" :checked="t.done === false" @change="setRowState('weekly', t.label, { done: false })" /><span class="rp-radio-box"></span>{{ look.label('undone', '未完成') }}</label>
                     </template>
-                    <input v-else :value="t.value" class="rp-inp rp-cell-wide" placeholder="填写" @input="setRowState('weekly', t.label, { value: $event.target.value })" />
+                    <input v-else :value="t.value" class="rp-inp rp-cell-wide" :placeholder="look.label('fill', '填写')" @input="setRowState('weekly', t.label, { value: $event.target.value })" />
                   </div>
                   </template>
                 </div>
@@ -257,9 +256,9 @@
               <div class="rp-card-body">
                 <div class="rp-tasks">
                   <div v-for="(r, i) in resources" :key="i" class="rp-task-row rp-task-grid rp-res-row">
-                    <input :value="r.label" class="rp-inp rp-res-name" placeholder="资源名" readonly title="资源名在「模板 → 今日获取资源」里增删" />
-                    <input :value="r.before" class="rp-inp" placeholder="变更前" @input="setResState(r.label, { before: $event.target.value })" />
-                    <input :value="r.after" class="rp-inp" placeholder="变更后" @input="setResState(r.label, { after: $event.target.value })" />
+                    <input :value="r.label" class="rp-inp rp-res-name" :placeholder="look.label('resource', '资源名')" readonly title="资源名在「模板 → 今日获取资源」里增删" />
+                    <input :value="r.before" class="rp-inp" :placeholder="look.label('before', '变更前')" @input="setResState(r.label, { before: $event.target.value })" />
+                    <input :value="r.after" class="rp-inp" :placeholder="look.label('after', '变更后')" @input="setResState(r.label, { after: $event.target.value })" />
                   </div>
                 </div>
               </div>
@@ -314,23 +313,23 @@
                         type="number"
                         class="rp-inp rp-cd-inp"
                         :value="customCountdown(card, i)"
-                        placeholder="填写"
+                        :placeholder="look.label('fill', '填写')"
                         @change="setCustomCountdown(card, i, $event.target.value)"
                       />
-                      <span class="rp-cd-unit">天</span>
+                      <span class="rp-cd-unit">{{ look.label('days', '天') }}</span>
                     </span>
                     <!-- 顺延：两个格子，跨天自动把「变更后」挪成「变更前」 -->
                     <template v-else-if="line.kind === 'roll'">
                       <input
                         :value="customRoll(card, i).before"
                         class="rp-inp"
-                        placeholder="变更前"
+                        :placeholder="look.label('before', '变更前')"
                         @input="setCustomRoll(card, i, 'before', $event.target.value)"
                       />
                       <input
                         :value="customRoll(card, i).after"
                         class="rp-inp"
-                        placeholder="变更后"
+                        :placeholder="look.label('after', '变更后')"
                         @input="setCustomRoll(card, i, 'after', $event.target.value)"
                       />
                     </template>
@@ -339,14 +338,14 @@
                       v-else-if="line.kind === 'oneshot'"
                       :value="customOneshot(card, i)"
                       class="rp-inp rp-cell-wide rp-free-inp"
-                      placeholder="填写"
+                      :placeholder="look.label('fill', '填写')"
                       @input="setCustomOneshot(card, i, $event.target.value)"
                     />
                     <template v-else-if="line.kind !== 'text'">
-                      <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${i}`" :checked="customDone(card, i) === true" @change="setCustomRow(card, i, { done: true })" /><span class="rp-radio-box"></span>完成</label>
-                      <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${i}`" :checked="customDone(card, i) === false" @change="setCustomRow(card, i, { done: false })" /><span class="rp-radio-box"></span>未完成</label>
+                      <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${i}`" :checked="customDone(card, i) === true" @change="setCustomRow(card, i, { done: true })" /><span class="rp-radio-box"></span>{{ look.label('done', '完成') }}</label>
+                      <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${i}`" :checked="customDone(card, i) === false" @change="setCustomRow(card, i, { done: false })" /><span class="rp-radio-box"></span>{{ look.label('undone', '未完成') }}</label>
                     </template>
-                    <input v-else :value="customValue(card, i)" class="rp-inp rp-cell-wide rp-free-inp" placeholder="填写" @input="setCustomRow(card, i, { value: $event.target.value })" />
+                    <input v-else :value="customValue(card, i)" class="rp-inp rp-cell-wide rp-free-inp" :placeholder="look.label('fill', '填写')" @input="setCustomRow(card, i, { value: $event.target.value })" />
                   </div>
                   </template>
                 </div>
@@ -363,31 +362,37 @@
          版式与「项目详情」窗口一致：右侧抽屉 + pd-head + detail-grid。
          不设底部按钮区，内容一屏放下（无滚动条），点遮罩即可关闭。
          主题与背景分两段，各自独立选择；弹窗只改外观，不碰画布布局与内容。 -->
-    <div class="modal-mask" v-if="stylePanelOpen" @click.self="stylePanelOpen = false">
-      <div class="edit-popup pd-popup rp-look">
-        <h4>汇报外观</h4>
-
-        <div class="pd-head">
-          <div class="pd-head-main">
-            <div class="pd-name">{{ reportTheme.label }}</div>
-            <div class="pd-sub">{{ reportTheme.hint }}</div>
-          </div>
-          <span class="pd-state">背景 · {{ reportBg.label }}</span>
+    <AppearancePanel v-if="stylePanelOpen" title="每日汇报 · 外观" panel-class="rp-look"
+      :canvas="wrapRef" :editor="look" :notice="notice"
+      @import="importSkin" @export="exportLook" @download="downloadSkinExample"
+      @apply-poster="applyPackage(buildReportPoster(), true)" @file="importFile"
+      :caption="reportTheme.label + ' / ' + (zonesActive ? '自定义图片' : reportBg.label)"
+      @close="stylePanelOpen = false">
+      <nav class="look-tabs">
+        <button v-for="tab in lookTabs" :key="tab" :aria-pressed="lookTab === tab"
+          @click="lookTab = tab">{{ tab }}</button>
+      </nav>
+      <div class="look-scroll" :key="lookTab">
+        <div v-if="lookTab === '内容主题' || lookTab === '画布背景'" class="look-filter">
+          <button v-for="tone in ['全部', '浅色', '暗色', '已导入']" :key="tone"
+            class="rp-classic-btn" :class="{ active: lookTone === tone }" :aria-pressed="lookTone === tone"
+            @click="lookTone = tone">{{ tone }}</button>
         </div>
-
-        <div class="detail-grid">
-          <p class="detail-section">内容主题 · 决定标题行 / 卡片 / 信息栏的样式</p>
-          <p class="rp-look-tip">「浅 / 暗」表示内容面板倾向；每套主题都有独立承载面，可与任意画布背景组合。</p>
+        <section v-show="lookTab === '内容主题'">
+          <p class="detail-section">内容主题 · {{ reportTheme.label }}</p>
+          <p class="rp-look-tip">{{ reportTheme.hint }}</p>
+          <p class="rp-look-tip" v-if="!visibleThemes.length">没有符合条件的主题</p>
           <div class="rp-look-wrap">
             <div class="rp-look-row">
               <div
-                v-for="t in allThemes"
+                v-for="t in visibleThemes"
                 :key="'t-' + t.id"
                 class="rp-skin-cell"
               >
                 <button
                   class="rp-theme-card"
                   :class="{ active: reportThemeId === t.id }"
+                  :aria-pressed="reportThemeId === t.id"
                   :title="`${t.label} · ${t.hint}`"
                   @click="setReportTheme(t.id)"
                 >
@@ -413,18 +418,23 @@
             </div>
           </div>
 
-          <p class="detail-section">画布背景 · 只决定底层，不改内容样式</p>
-          <p class="rp-look-tip" v-if="zonesActive">当前开着「画布背景图」，这一段暂时不生效 —— 关掉背景图就会恢复。</p>
+        </section>
+        <section v-show="lookTab === '画布背景'">
+          <p class="detail-section">画布背景 · {{ reportBg.label }}</p>
+          <p class="rp-look-tip" v-if="zonesActive">正在使用自定义图片。关闭「背景图」后会显示所选背景。</p>
+          <p class="rp-look-tip" v-else>{{ reportBg.hint }}</p>
+          <p class="rp-look-tip" v-if="!visibleBgs.length">没有符合条件的背景</p>
           <div class="rp-look-wrap">
             <div class="rp-look-row">
               <div
-                v-for="b in allBgs"
+                v-for="b in visibleBgs"
                 :key="'b-' + b.id"
                 class="rp-skin-cell"
               >
                 <button
                   class="rp-bg-card"
                   :class="{ active: reportBgId === b.id }"
+                  :aria-pressed="reportBgId === b.id"
                   :title="`${b.label} · ${b.hint}`"
                   @click="setReportBg(b.id)"
                 >
@@ -435,7 +445,7 @@
                   ></span>
                   <span class="rp-opt-row">
                     <span class="rp-opt-name">{{ b.label }}</span>
-                    <span class="rp-opt-tone" :class="`tone-${bgTone(b)}`">{{ bgTone(b) === 'dark' ? '暗' : '浅' }}</span>
+                    <span class="rp-opt-tone" :class="`tone-${backgroundTone(b)}`">{{ backgroundTone(b) === 'dark' ? '暗' : '浅' }}</span>
                   </span>
                 </button>
                 <button
@@ -446,148 +456,154 @@
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        <!-- 汇报外观下面 · 右侧独立按钮：经典简报 + 纯白底（原本是列表里的两张首卡） -->
-        <div class="rp-look-foot">
-          <button class="rp-classic-btn" @click="exportLook" title="把当前外观导出成 .json 皮肤包；内置外观也能导出，导出的 CSS 可以直接改">导出外观</button>
-          <button class="rp-classic-btn" @click="importSkin" title="选一个 .json 皮肤包导入；导入后可在列表里直接套用或删除">导入皮肤</button>
-          <button class="rp-classic-btn" @click="downloadSkinExample" title="下载一份皮肤包示例（含变量清单与写法约定），可交给别的 agent 照着改">下载示例</button>
-          <button
-            v-if="hiddenThemes.length || hiddenBgs.length"
-            class="rp-classic-btn"
-            :title="`把从列表里移除的 ${hiddenThemes.length} 套主题、${hiddenBgs.length} 套背景全部找回来`"
-            @click="restoreLookList"
-          >恢复列表</button>
-          <button
-            class="rp-classic-btn"
-            :class="{ active: isClassicLook }"
-            :title="`${CLASSIC_REPORT_THEME.label} · ${CLASSIC_REPORT_THEME.hint}；背景 ${CLASSIC_REPORT_BG.label}`"
-            @click="applyClassicLook"
-          >经典外观</button>
-        </div>
-
-        <!-- 画布背景图：导入图片，切栏取景 + 分割线。
-             和上面「画布背景」互斥（开着它就不再套用背景选择）；
-             素材是图片，所以不进外观包，只在本机存、按游戏各存一套。 -->
-        <p class="detail-section">画布背景图 · 导入图片，切栏 + 每栏各自取景 + 分割线</p>
-        <p class="rp-look-tip">开启后不再使用上面的「画布背景」（两者互斥）；图片压到 1600px 存在本机、不随外观导出；区域方案按游戏各存一套，图片取景永远等比、不会拉变形。</p>
-        <div class="rp-zone-panel">
-          <div class="rp-zone-bar">
-            <button class="rp-classic-btn" :class="{ active: zonesState.on }" @click="toggleZones">{{ zonesState.on ? '背景图 · 开' : '背景图 · 关' }}</button>
-            <button class="rp-classic-btn" @click="pickZoneImages">导入图片素材</button>
-            <button class="rp-classic-btn" :disabled="zonesState.zones.length >= MAX_ZONES" @click="addZone">+ 添加区域</button>
-            <button class="rp-classic-btn" :class="{ active: zonePanelOpen }" @click="zonePanelOpen = !zonePanelOpen">{{ zonePanelOpen ? '收起设置' : '展开设置' }}</button>
-            <span class="rp-zone-usage">{{ zoneUsageText }}</span>
-          </div>
-
-          <template v-if="zonePanelOpen">
-            <!-- 图库：点一张就指派给当前选中的区域 -->
-            <div class="rp-zone-lib" v-if="zoneImages.length">
-              <div
-                v-for="img in zoneImages"
-                :key="img.id"
-                class="rp-zone-lib-item"
-                :class="{ active: cropZone && cropZone.imageId === img.id }"
-              >
-                <img :src="img.dataUrl" alt="" class="rp-zone-lib-img" :title="'点一下填进「' + (cropZone ? '区域 ' + (zonesState.zones.findIndex(z => z.id === cropZone.id) + 1) : '新区域') + '」'" @click="assignZoneImage(img.id)" />
-                <span class="rp-zone-lib-name" :title="img.name">{{ img.name }}</span>
-                <button class="rp-zone-del" title="删掉这张图" @click.stop="deleteZoneImage(img.id)">×</button>
-              </div>
+        <section v-show="lookTab === '背景图'">
+          <p class="detail-section">自定义背景图</p>
+          <p class="rp-look-tip">开启后替代画布背景，可分区取景、添加分割线。设置按游戏保存，图片仅保存在本机，不随外观导出。</p>
+          <div class="rp-zone-panel">
+            <div class="rp-zone-bar">
+              <button class="rp-classic-btn" :class="{ active: zonesState.on }" @click="toggleZones">{{ zonesState.on ? '背景图 · 开' : '背景图 · 关' }}</button>
+              <button class="rp-classic-btn" @click="pickZoneImages">导入图片素材</button>
+              <button class="rp-classic-btn" :disabled="zonesState.zones.length >= MAX_ZONES" @click="addZone">+ 添加区域</button>
+              <button class="rp-classic-btn" :class="{ active: zonePanelOpen }" @click="zonePanelOpen = !zonePanelOpen">{{ zonePanelOpen ? '收起设置' : '展开设置' }}</button>
+              <span class="rp-zone-usage">{{ zoneUsageText }}</span>
             </div>
-            <p class="rp-zone-empty" v-else>还没有图片：点「导入图片素材」，导入后点缩略图就填进当前区域。</p>
 
-            <!-- 区域：点一行选中它，下面只显示选中那行的细节，列表不会越拉越长 -->
-            <div class="rp-zone-list" v-if="zonesState.zones.length">
-              <div
-                v-for="(z, i) in zonesState.zones"
-                :key="z.id"
-                class="rp-zone-item"
-                :class="{ active: cropZoneId === z.id }"
-                @click="selectZone(z.id)"
-              >
-                <div class="rp-zone-item-top">
-                  <span class="rp-zone-cap">区域 {{ i + 1 }}</span>
-                  <span class="rp-zone-geo">{{ Math.round(z.w) }}% × {{ Math.round(z.h) }}%</span>
-                  <span class="rp-zone-src" :title="imageNameOf(z.imageId)">{{ imageNameOf(z.imageId) }}</span>
-                  <button class="rp-zone-del" title="删掉这个区域" @click.stop="removeZone(z.id)">×</button>
+            <template v-if="zonePanelOpen">
+              <!-- 图库：点一张就指派给当前选中的区域 -->
+              <div class="rp-zone-lib" v-if="zoneImages.length">
+                <div
+                  v-for="img in zoneImages"
+                  :key="img.id"
+                  class="rp-zone-lib-item"
+                  :class="{ active: cropZone && cropZone.imageId === img.id }"
+                >
+                  <img :src="img.dataUrl" alt="" class="rp-zone-lib-img" :title="'点一下填进「' + (cropZone ? '区域 ' + (zonesState.zones.findIndex(z => z.id === cropZone.id) + 1) : '新区域') + '」'" @click="assignZoneImage(img.id)" />
+                  <span class="rp-zone-lib-name" :title="img.name">{{ img.name }}</span>
+                  <button class="rp-zone-del" title="删掉这张图" @click.stop="deleteZoneImage(img.id)">×</button>
                 </div>
-                <div class="rp-zone-detail" v-if="cropZoneId === z.id">
-                  <div class="rp-zone-sliders">
-                    <label>左<input type="range" min="0" max="95" :value="z.x" @input="setZoneRect(z, { x: +$event.target.value })" /><b>{{ Math.round(z.x) }}</b></label>
-                    <label>宽<input type="range" min="10" max="100" :value="z.w" @input="setZoneRect(z, { w: +$event.target.value })" /><b>{{ Math.round(z.w) }}</b></label>
-                    <label>上<input type="range" min="0" max="95" :value="z.y" @input="setZoneRect(z, { y: +$event.target.value })" /><b>{{ Math.round(z.y) }}</b></label>
-                    <label>高<input type="range" min="10" max="100" :value="z.h" @input="setZoneRect(z, { h: +$event.target.value })" /><b>{{ Math.round(z.h) }}</b></label>
-                    <label>压暗<input type="range" min="0" max="80" :value="z.dim" @input="setZoneDim(z, +$event.target.value)" /><b>{{ Math.round(z.dim) }}</b></label>
-                    <button class="rp-zone-mini" title="这一栏铺满整幅画布" @click.stop="fillZone(z)">铺满</button>
+              </div>
+              <p class="rp-zone-empty" v-else>还没有图片：点「导入图片素材」，导入后点缩略图就填进当前区域。</p>
+
+              <!-- 区域：点一行选中它，下面只显示选中那行的细节，列表不会越拉越长 -->
+              <div class="rp-zone-list" v-if="zonesState.zones.length">
+                <div
+                  v-for="(z, i) in zonesState.zones"
+                  :key="z.id"
+                  class="rp-zone-item"
+                  :class="{ active: cropZoneId === z.id }"
+                  @click="selectZone(z.id)"
+                >
+                  <div class="rp-zone-item-top">
+                    <span class="rp-zone-cap">区域 {{ i + 1 }}</span>
+                    <span class="rp-zone-geo">{{ Math.round(z.w) }}% × {{ Math.round(z.h) }}%</span>
+                    <span class="rp-zone-src" :title="imageNameOf(z.imageId)">{{ imageNameOf(z.imageId) }}</span>
+                    <button class="rp-zone-del" title="删掉这个区域" @click.stop="removeZone(z.id)">×</button>
                   </div>
-                  <div class="rp-zone-divrow">
-                    <span class="rp-zone-cap">分割线</span>
-                    <button
-                      v-for="s in DIVIDER_OPTIONS"
-                      :key="s.value"
-                      class="rp-zone-mini"
-                      :class="{ on: z.divider.side === s.value }"
-                      @click.stop="setDivider(z, { side: s.value })"
-                    >{{ s.label }}</button>
-                    <input type="range" min="1" max="12" :value="z.divider.width" title="线宽" @input="setDivider(z, { width: +$event.target.value })" />
-                    <input type="color" class="rp-zone-color" :value="z.divider.color || '#0878E8'" title="分割线颜色" @input="setDivider(z, { color: $event.target.value })" />
-                    <button class="rp-zone-mini" :class="{ on: !z.divider.color }" title="用当前内容主题的主色" @click.stop="setDivider(z, { color: '' })">跟随主题</button>
+                  <div class="rp-zone-detail" v-if="cropZoneId === z.id">
+                    <div class="rp-zone-sliders">
+                      <label>左<input type="range" min="0" max="95" :value="z.x" @input="setZoneRect(z, { x: +$event.target.value })" /><b>{{ Math.round(z.x) }}</b></label>
+                      <label>宽<input type="range" min="10" max="100" :value="z.w" @input="setZoneRect(z, { w: +$event.target.value })" /><b>{{ Math.round(z.w) }}</b></label>
+                      <label>上<input type="range" min="0" max="95" :value="z.y" @input="setZoneRect(z, { y: +$event.target.value })" /><b>{{ Math.round(z.y) }}</b></label>
+                      <label>高<input type="range" min="10" max="100" :value="z.h" @input="setZoneRect(z, { h: +$event.target.value })" /><b>{{ Math.round(z.h) }}</b></label>
+                      <label>压暗<input type="range" min="0" max="80" :value="z.dim" @input="setZoneDim(z, +$event.target.value)" /><b>{{ Math.round(z.dim) }}</b></label>
+                      <button class="rp-zone-mini" title="这一栏铺满整幅画布" @click.stop="fillZone(z)">铺满</button>
+                    </div>
+                    <div class="rp-zone-divrow">
+                      <span class="rp-zone-cap">分割线</span>
+                      <button
+                        v-for="s in DIVIDER_OPTIONS"
+                        :key="s.value"
+                        class="rp-zone-mini"
+                        :class="{ on: z.divider.side === s.value }"
+                        @click.stop="setDivider(z, { side: s.value })"
+                      >{{ s.label }}</button>
+                      <input type="range" min="1" max="12" :value="z.divider.width" title="线宽" @input="setDivider(z, { width: +$event.target.value })" />
+                      <input type="color" class="rp-zone-color" :value="z.divider.color || '#0878E8'" title="分割线颜色" @input="setDivider(z, { color: $event.target.value })" />
+                      <button class="rp-zone-mini" :class="{ on: !z.divider.color }" title="用当前内容主题的主色" @click.stop="setDivider(z, { color: '' })">跟随主题</button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-            <p class="rp-zone-empty" v-else>还没有区域：点「+ 添加区域」，或直接开「背景图」用一个整幅区域。</p>
+              <p class="rp-zone-empty" v-else>还没有区域：点「+ 添加区域」，或直接开「背景图」用一个整幅区域。</p>
 
-            <!-- 取景：图上拖框 / 拖角等比缩放 / 空白处拖出新框，右侧滑块微调 -->
-            <div class="rp-crop" v-if="cropZone">
-              <div class="rp-crop-stage"
-                   ref="cropStageRef"
-                   @pointerdown="onCropDown"
-                   @pointermove="onCropMove"
-                   @pointerup="onCropUp"
-                   @pointercancel="onCropUp"
-              >
-                <img v-if="cropImage" :src="cropImage.dataUrl" class="rp-crop-img" alt="" draggable="false" />
-                <div v-else class="rp-crop-none">这个区域还没有图片：点上面的缩略图填进来</div>
-                <span class="rp-crop-box" :style="cropBoxStyle" @pointerdown.stop="onCropBoxDown">
-                  <span class="rp-crop-handle" @pointerdown.stop="onCropHandleDown"></span>
-                </span>
+              <!-- 取景：图上拖框 / 拖角等比缩放 / 空白处拖出新框，右侧滑块微调 -->
+              <div class="rp-crop" v-if="cropZone">
+                <div class="rp-crop-stage"
+                     ref="cropStageRef"
+                     @pointerdown="onCropDown"
+                     @pointermove="onCropMove"
+                     @pointerup="onCropUp"
+                     @pointercancel="onCropUp"
+                >
+                  <img v-if="cropImage" :src="cropImage.dataUrl" class="rp-crop-img" alt="" draggable="false" />
+                  <div v-else class="rp-crop-none">这个区域还没有图片：点上面的缩略图填进来</div>
+                  <span class="rp-crop-box" :style="cropBoxStyle" @pointerdown.stop="onCropBoxDown">
+                    <span class="rp-crop-handle" @pointerdown.stop="onCropHandleDown"></span>
+                  </span>
+                </div>
+                <div class="rp-crop-side">
+                  <span class="rp-zone-cap">铺进区域的效果（等比）</span>
+                  <div class="rp-crop-preview" :style="[cropPreviewStyle, { aspectRatio: cropPreviewAspect }]"></div>
+                  <label class="rp-crop-row">缩放<input type="range" :min="cropWidthBounds.min" :max="cropWidthBounds.max" :value="cropScaleValue" @input="setCropScale(+$event.target.value)" /></label>
+                  <label class="rp-crop-row">水平<input type="range" min="0" :max="cropRangeX" :value="cropShown ? Math.round(cropShown.x) : 0" @input="setCropAxis('x', +$event.target.value)" /></label>
+                  <label class="rp-crop-row">垂直<input type="range" min="0" :max="cropRangeY" :value="cropShown ? Math.round(cropShown.y) : 0" @input="setCropAxis('y', +$event.target.value)" /></label>
+                  <button class="rp-zone-mini" title="取景回到整张图" @click="resetCrop">整张图</button>
+                </div>
               </div>
-              <div class="rp-crop-side">
-                <span class="rp-zone-cap">铺进区域的效果（等比）</span>
-                <div class="rp-crop-preview" :style="[cropPreviewStyle, { aspectRatio: cropPreviewAspect }]"></div>
-                <label class="rp-crop-row">缩放<input type="range" :min="cropWidthBounds.min" :max="cropWidthBounds.max" :value="cropScaleValue" @input="setCropScale(+$event.target.value)" /></label>
-                <label class="rp-crop-row">水平<input type="range" min="0" :max="cropRangeX" :value="cropShown ? Math.round(cropShown.x) : 0" @input="setCropAxis('x', +$event.target.value)" /></label>
-                <label class="rp-crop-row">垂直<input type="range" min="0" :max="cropRangeY" :value="cropShown ? Math.round(cropShown.y) : 0" @input="setCropAxis('y', +$event.target.value)" /></label>
-                <button class="rp-zone-mini" title="取景回到整张图" @click="resetCrop">整张图</button>
-              </div>
-            </div>
-          </template>
-          <p class="rp-zone-empty" v-else>展开设置可以导入图片、切栏、调取景与分割线。</p>
-        </div>
-
-        <!-- 周几提示：给每一天配一句提示，当天的会显示在工具栏右上角方框左边 -->
-        <p class="detail-section">周几提示 · 当天那一句会显示在工具栏右上角的方框左边</p>
-        <div class="rp-week-grid">
-          <div class="rp-week-item" v-for="i in WEEKDAY_ORDER" :key="i" :class="{ active: i === todayIdx }">
-            <span class="rp-week-name">{{ WEEKDAY_NAMES[i] }}</span>
-            <input
-              class="rp-week-tip"
-              :value="weekdayMarks[i].tip"
-              placeholder="提示（可空）"
-              maxlength="40"
-              @input="setWeekdayTip(i, $event.target.value)"
-            />
+            </template>
+            <p class="rp-zone-empty" v-else>展开设置可以导入图片、切栏、调取景与分割线。</p>
           </div>
-        </div>
+
+        </section>
+
+        <section v-show="lookTab === '周几提示'">
+          <p class="detail-section">周几提示</p>
+          <p class="rp-look-tip">当天的提示会显示在工具栏右侧，不会出现在导出的汇报中。</p>
+          <div class="rp-week-grid">
+            <div class="rp-week-item" v-for="i in WEEKDAY_ORDER" :key="i" :class="{ active: i === todayIdx }">
+              <span class="rp-week-name">{{ WEEKDAY_NAMES[i] }}</span>
+              <input
+                class="rp-week-tip"
+                :aria-label="WEEKDAY_NAMES[i]"
+                :value="weekdayMarks[i].tip"
+                placeholder="提示（可空）"
+                maxlength="40"
+                @input="setWeekdayTip(i, $event.target.value)"
+              />
+            </div>
+          </div>
+        </section>
       </div>
-    </div>
+      <p v-if="notice" role="status" class="look-notice">{{ notice }}</p>
+      <div class="rp-look-foot look-actions">
+        <button class="rp-classic-btn" @click="exportLook" title="把当前外观导出成 .json 皮肤包；内置外观也能导出，导出的 CSS 可以直接改">导出外观</button>
+        <button class="rp-classic-btn" @click="importSkin" title="选一个 .json 皮肤包导入；导入后可在列表里直接套用或删除">导入皮肤</button>
+        <button class="rp-classic-btn" @click="downloadSkinExample" title="将此 JSON 和参考图一同交给 Agent，生成日报皮肤包">下载示例 · Agent</button>
+        <BatchGuideButton class="rp-classic-btn" />
+        <button
+          v-if="hiddenThemes.length || hiddenBgs.length"
+          class="rp-classic-btn"
+          :title="`把从列表里移除的 ${hiddenThemes.length} 套主题、${hiddenBgs.length} 套背景全部找回来`"
+          @click="restoreLookList"
+        >恢复列表</button>
+        <button
+          class="rp-classic-btn"
+          :class="{ active: isClassicLook }"
+          :title="`${CLASSIC_REPORT_THEME.label} · ${CLASSIC_REPORT_THEME.hint}；背景 ${CLASSIC_REPORT_BG.label}`"
+          @click="applyClassicLook"
+        >经典外观</button>
+      </div>
+    </AppearancePanel>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { useCanvasAppearance } from '@/composables/useCanvasAppearance.js'
+import AppearancePanel from '@/components/AppearancePanel.vue'
+import BatchGuideButton from '@/components/BatchGuideButton.vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick, inject } from 'vue'
 import SelectBox from '@/components/SelectBox.vue'
 import ReportTemplatePanel from '@/components/ReportTemplatePanel.vue'
 import { maskAccount, getDisplayName } from '@/composables/useMask'
@@ -616,7 +632,7 @@ import { readWeekdayMarks, writeWeekdayMarks, WEEKDAY_NAMES, WEEKDAY_ORDER, toda
 import { copyText as copyToClipboard } from '@/utils/clipboard.js'
 import { readCopyTextEnabled, COPY_BTN_EVENT } from '@/data/report-copy-btn.js'
 import { warn } from '@/utils/devlog.js'
-import { readSkins, writeSkins, parseSkinPackage, scopeSkinCss, skinThemeClass, skinBgClass, SKIN_CSS_VARS, buildSkinExample } from '@/data/report-skins.js'
+import { readSkins, writeSkins, parseSkinPackage, scopeSkinCss, skinThemeClass, skinBgClass, SKIN_CSS_VARS, buildSkinExample, buildReportPoster, REPORT_SKIN_GUIDE } from '@/data/report-skins.js'
 import { REPORT_THEMES, CLASSIC_REPORT_THEME, readReportTheme, writeReportTheme, findReportTheme, readHiddenReportThemes, writeHiddenReportThemes } from '@/data/report-themes.js'
 import { useConfirmClick, CONFIRM_TIMES } from '@/composables/useConfirmClick.js'
 import { APP_SIGN } from '@/data/app-info.js'
@@ -776,7 +792,7 @@ function setWeekdayTip(i, v) { patchWeekday(i, { tip: String(v || '') }) }
 
 // ── 导入的自定义皮肤 ──
 // 每套皮肤 = 一套主题 + 一套背景，CSS 在挂载时注入 <style>，删除时一起摘掉。
-const customSkins = ref(readSkins())
+const customSkins = inject('reportSkinLibrary', () => ref(readSkins()), true)
 const skinStyles = new Map()
 function clearSkinStyles() {
   skinStyles.forEach(el => el.remove())
@@ -859,7 +875,21 @@ const reportBg = computed(() => customBgs.value.find(b => b.id === reportBgId.va
 const reportThemeId = ref(readReportTheme())
 // 自定义皮肤优先：findReportTheme 对 skin- id 会回落到经典，必须先查自定义表
 const reportTheme = computed(() => customThemes.value.find(t => t.id === reportThemeId.value) || findReportTheme(reportThemeId.value) || CLASSIC_REPORT_THEME)
+const importedTheme = computed(() => customSkins.value.find(k => k.id === reportTheme.value.skinId)?.theme)
+const look = useCanvasAppearance('report', reportThemeId, importedTheme)
 const stylePanelOpen = ref(false)
+const lookTabs = ['内容主题', '画布背景', '背景图', '周几提示']
+const lookTab = ref(lookTabs[0])
+const lookTone = ref('全部')
+watch(lookTab, () => { lookTone.value = '全部' })
+function matchesLook(item, tone) {
+  if (lookTone.value === '全部') return true
+  if (lookTone.value === '已导入') return !!item.skinId
+  return lookTone.value === (tone === 'dark' ? '暗色' : '浅色')
+}
+function backgroundTone(b) { return b.skinId ? b.tone : bgTone(b) }
+const visibleThemes = computed(() => allThemes.value.filter(t => matchesLook(t, t.tone)))
+const visibleBgs = computed(() => allBgs.value.filter(b => matchesLook(b, backgroundTone(b))))
 function setReportBg(id) {
   reportBgId.value = writeReportBg(id, reportGame.value)
 }
@@ -964,7 +994,9 @@ function imageNameOf(id) {
 // 否则两层底纹叠在一起，谁压谁全看运气。
 const zonesActive = computed(() => zoneNodes.value.length > 0)
 const canvasBgClasses = computed(() => {
-  const list = [`rp-theme-${reportTheme.value.id}`]
+  const list = [`rp-theme-${reportTheme.value.id}`, look.className]
+  const base = importedTheme.value?.baseTheme
+  if (base && REPORT_THEMES.some(t => t.id === base)) list.push('rp-theme-' + base)
   const bg = reportBg.value
   if (!zonesActive.value && bg && bg.skinId) list.push(`rp-bg-skin-${bg.skinId}`)
   return list
@@ -1277,7 +1309,7 @@ function downloadSkinExample() {
   const pkg = buildSkinExample()
   downloadBlob(
     new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }),
-    '日报皮肤-示例.json',
+    pkg.name + '.json',
   )
 }
 
@@ -1286,13 +1318,16 @@ function safeFilePart(text) {
 }
 
 function exportLook() {
+  look.withoutOverrides(exportBaseLook)
+}
+function exportBaseLook() {
   // 当前选中的是不是导入的皮肤？是就原样导出
   const own = customSkins.value.find(k =>
-    ('skin-' + k.id) === reportThemeId.value || ('skin-' + k.id) === reportBgId.value)
+    ('skin-' + k.id) === reportThemeId.value && ('skin-' + k.id) === reportBgId.value)
   if (own && own.theme && own.background) {
     const pkg = {
       type: 'transplant-report-skin', version: 1, name: own.name,
-      theme: own.theme, background: own.background,
+      theme: { ...own.theme, appearance: look.settings }, background: own.background,
     }
     downloadBlob(new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }),
       safeFilePart(own.name) + '-外观.json')
@@ -1300,22 +1335,11 @@ function exportLook() {
   }
 
   // 内置外观：从画布的计算样式反推一份等价 CSS
-  const wrap = document.querySelector('.rp-wrap')
+  const wrap = wrapRef.value
   if (!wrap) { flashNotice('找不到画布，无法导出外观'); return }
   const cs = getComputedStyle(wrap)
-  // 标题栏原本是否铺了底色？（有的主题用深色块托白字，导出时要一并处理字色）
-  const rawTitleBg = cs.getPropertyValue('--rt-title-bg').trim()
-  const titleBgIsPainted = !!rawTitleBg
-    && rawTitleBg !== 'transparent'
-    && !/^rgba?\([^)]*,\s*0(?:\.0+)?\s*\)$/.test(rawTitleBg)
-  const inkColor = cs.getPropertyValue('--rt-ink').trim() || '#0d0d0d'
-
   const varLines = RT_VAR_NAMES
     .map(name => {
-      // 标题栏不要背景色：皮肤包里统一写 transparent（原主题若带色块，导出后也去掉）
-      if (name === '--rt-title-bg') return '  --rt-title-bg: transparent;'
-      // 原来靠深色标题栏托白字的主题，去掉底色后要把字色换回正文色，否则白字看不见
-      if (name === '--rt-title-fg' && titleBgIsPainted) return '  --rt-title-fg: ' + inkColor + ';'
       const v = cs.getPropertyValue(name).trim()
       return v ? '  ' + name + ': ' + v + ';' : ''
     })
@@ -1323,7 +1347,9 @@ function exportLook() {
   const NL = '\n'
   const themeCss = ':scope {' + NL + varLines.join(NL) + NL + '}'
 
-  const pick = (name) => cs.getPropertyValue(name).trim()
+  // 混搭时分别保留导入的主题和背景，包括变量以外的装饰规则。
+  const themeSkin = customSkins.value.find(k => k.id === reportTheme.value.skinId)
+  const bgSkin = customSkins.value.find(k => k.id === reportBg.value.skinId)
   const bgCss = [
     ':scope {',
     '  background-color: ' + (cs.backgroundColor || '#ffffff') + ';',
@@ -1338,25 +1364,27 @@ function exportLook() {
   const bgLabel = (reportBg.value && reportBg.value.label) || '背景'
   // 导出的包也带上「画布结构 / 变量含义 / 安全边界」，
   // 这样这份 JSON 直接丢给别的 agent 或朋友，对方不用看源码就能接着改。
-  const guide = buildSkinExample()
+  const guide = REPORT_SKIN_GUIDE
   const pkg = {
     type: 'transplant-report-skin',
     version: 1,
     name: themeLabel + ' + ' + bgLabel,
-    __说明: '从「' + themeLabel + '」导出。theme.css 是当前外观的变量快照，background.css 是当前画布底色；改完可以直接再导入。',
+    __说明: '从「' + themeLabel + '」导出。theme.css 是基础变量，theme.appearance 保存自定义样式与文案，background.css 是画布背景；改完可以直接再导入。',
     __画布结构: guide.__画布结构,
     __变量: guide.__变量,
     __安全边界: guide.__安全边界,
     __约定: guide.__约定,
-    theme: {
+    theme: themeSkin?.theme ? { ...themeSkin.theme, appearance: look.settings } : {
+      appearance: look.settings,
+      baseTheme: reportTheme.value.id,
       label: themeLabel,
       tone: (reportTheme.value && reportTheme.value.tone) || 'light',
       css: themeCss,
     },
-    background: {
+    background: bgSkin?.background || {
       label: bgLabel,
-      tone: (reportBg.value && reportBg.value.tone) || 'light',
-      css: bgCss,
+      tone: backgroundTone(reportBg.value),
+      css: zonesActive.value && reportBg.value.bg ? ':scope { background: ' + reportBg.value.bg + '; }' : bgCss,
     },
   }
   downloadBlob(new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }),
@@ -1367,32 +1395,47 @@ function importSkin() {
   const input = document.createElement('input')
   input.type = 'file'
   input.accept = '.json,application/json'
-  input.onchange = async () => {
-    const file = input.files && input.files[0]
-    if (!file) return
-    try {
-      const text = await file.text()
-      let raw; try { raw = JSON.parse(text) } catch { flashNotice('这个文件不是合法 JSON'); return }
-      const res = parseSkinPackage(raw)
-      if (!res.ok) { flashNotice('皮肤包有问题：' + res.error); return }
-      customSkins.value = writeSkins([...customSkins.value, res.skin])
-      // 导入后直接套上，方便立刻看到效果
-      if (res.skin.theme) setReportTheme('skin-' + res.skin.id)
-      else if (res.skin.background) setReportBg('skin-' + res.skin.id)
-    } catch (e) {
-      flashNotice('读文件失败：' + (e && e.message ? e.message : e))
-    }
-  }
+  input.onchange = () => importFile(input.files?.[0])
   input.click()
+}
+
+async function importFile(file) {
+  if (!file) return
+  try {
+    const text = await file.text()
+    await applyPackage(JSON.parse(text.replace(/^\uFEFF/, '')))
+  } catch (error) {
+    flashNotice(error instanceof SyntaxError ? '这个文件不是合法 JSON' : '导入失败：' + error.message)
+  }
+}
+
+async function applyPackage(raw, example = false) {
+  const res = parseSkinPackage(raw)
+  if (!res.ok) { flashNotice('皮肤包有问题：' + res.error); return }
+  const existing = example && customSkins.value.find(k =>
+    k.theme?.css === res.skin.theme?.css && k.background?.css === res.skin.background?.css)
+  const skin = existing || res.skin
+  if (!existing) {
+    if (customSkins.value.length >= 40) { flashNotice('已保存 40 套皮肤，请先移除不用的皮肤'); return }
+    const saved = writeSkins([...customSkins.value, skin])
+    if (!saved) { flashNotice('保存失败，请检查本机存储空间'); return }
+    customSkins.value = saved
+  }
+  if (skin.theme) setReportTheme('skin-' + skin.id)
+  if (skin.background) setReportBg('skin-' + skin.id)
+  flashNotice('已套用「' + skin.name + '」' + (zonesActive.value ? '，关闭背景图后显示皮肤背景' : ''))
 }
 
 function removeSkin(skinId) {
   const k = customSkins.value.find(x => x.id === skinId)
   if (!k) return
   const themeId = 'skin-' + skinId
+  const saved = writeSkins(customSkins.value.filter(x => x.id !== skinId))
+  if (!saved) { flashNotice('未能保存皮肤列表，删除已取消'); return }
   if (reportThemeId.value === themeId && k.theme) setReportTheme(CLASSIC_REPORT_THEME.id)
   if (reportBgId.value === themeId && k.background) setReportBg(CLASSIC_REPORT_BG.id)
-  customSkins.value = writeSkins(customSkins.value.filter(x => x.id !== skinId))
+  customSkins.value = saved
+  look.forget(themeId)
   flashNotice('已删除皮肤「' + k.name + '」')
 }
 
@@ -1958,7 +2001,7 @@ const reportVars = computed(() => {
 });
 
 function templateText(key, fallback = '') {
-  const v = tplText.value[key];
+  const v = look.label(key, tplText.value[key]);
   return fillReportVars(v == null ? fallback : v, reportVars.value);
 }
 
@@ -2177,38 +2220,31 @@ defineExpose({ refreshHosting })
   display: block; left: 0; right: 0;
   background: linear-gradient(90deg, var(--due-color) 0 40%, transparent 40% 60%, var(--due-color) 60% 100%);
 }
-/* ── 工具栏：左侧按钮分两排，右侧备注 + 日期 / 周几上下排列 ── */
-.rp-toolbar { align-items: flex-start; gap: 6px 12px; }
-.rp-toolbar-rows { flex: 0 1 auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.rp-toolbar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-/* 工具栏纵向两段：上＝按钮一行，下＝备注（左）+ 提示与日期（右） */
-.rp-toolbar { flex-direction: column; align-items: stretch; gap: 6px; }
-.rp-toolbar-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.rp-toolbar-meta {
-  display: flex; align-items: center; gap: 12px; width: 100%;
-}
+/* 默认单行。选中项目后另起一行容纳可编辑备注。 */
+.rp-toolbar { flex-wrap: wrap; gap: 8px 14px; }
+.rp-toolbar-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.rp-toolbar-meta { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.rp-toolbar.has-task .rp-toolbar-buttons, .rp-toolbar.has-task .rp-toolbar-meta,
+.rp-toolbar .rp-notice-row { flex-basis: 100%; min-width: 0; }
+.rp-toolbar .rp-notice-row { order: 1; }
 .rp-toolbar-right {
   margin-left: auto; display: flex; align-items: center; gap: 8px;
 }
 
 /* 7 天：与画布里的单选框同一套样式（2px 外框 + 中间实心方块），不写字 */
-/* 备注固定在第一行、方框固定在第二行：没有备注时方框也贴第二排居中 */
-/* 备注：和「今天的提示」同款 2px 边框；宽度按内容自适应（field-sizing），太长才封顶 */
 .rp-note-inp {
-  grid-row: 1; justify-self: end;
-  width: auto; min-width: 72px; max-width: 100%; height: 26px; padding: 0 8px;
-  field-sizing: content;
+  flex: 1; min-width: 120px; max-width: 640px; height: 30px; padding: 0 8px;
   border: 2px solid var(--border-color); background: var(--bg-secondary);
-  color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; text-align: right;
+  color: var(--text-primary); font-family: var(--font-mono); font-size: 12px;
 }
 .rp-note-inp::placeholder { color: var(--text-primary); opacity: 0.35; }
 .rp-note-inp:focus { outline: none; border-color: var(--accent); }
 /* 一排方框 + 左侧提示，不加底板 */
-.rp-week-row { grid-row: 2; display: flex; align-items: center; gap: 4px; }
+.rp-week-row { display: flex; align-items: center; gap: 4px; }
 /* 方框：深色外框 + 主题色实心块 —— 框与块不同色才有层次，浅色主题下也清楚 */
 /* 当天提示：和备注同一套大边框，宽度同样按内容自适应 */
 .rp-week-tip-inp {
-  flex: 0 0 auto; width: auto; min-width: 66px; max-width: 220px; height: 26px; padding: 0 8px;
+  flex: 0 0 auto; width: auto; min-width: 116px; max-width: 220px; height: 30px; padding: 0 8px;
   margin-right: 6px;
   field-sizing: content;
   border: 2px solid var(--border-color); background: var(--bg-secondary);
@@ -2263,22 +2299,31 @@ defineExpose({ refreshHosting })
 /* ── 汇报外观：工具栏按钮 + 侧边弹窗（版式与项目详情窗口一致） ── */
 .rp-look-btn { display: inline-flex; flex-shrink: 0; }
 /* 弹窗：高度随内容，内容超出时可滑动，但不显示滚动条 —— 点遮罩即可关闭 */
-.modal-mask .edit-popup.rp-look {
-  height: auto;
-  max-height: 100vh;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  /* 滚动条一律隐藏（Chromium 那条 !important 来自 page-common 的通用弹窗规则） */
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-  padding-bottom: 16px;
+.look-tabs, .look-filter { display: flex; gap: 6px; }
+.look-tabs { padding: 12px 16px 0; border-bottom: 1px solid var(--border-color); }
+.look-tabs button {
+  flex: 1; border: 0; background: none; color: inherit; padding: 10px 0;
+  font-size: 13px; cursor: pointer; border-bottom: 3px solid transparent;
 }
-.modal-mask .edit-popup.rp-look::-webkit-scrollbar { display: none !important; width: 0 !important; }
-/* detail-grid 是两列展布，外观区要整行铺开 */
+.look-tabs button[aria-pressed=true] { border-color: var(--text-primary); font-weight: 800; }
+.look-tabs button:hover { background: var(--bg-secondary); }
+.look-filter { margin-bottom: 10px; }
+.look-notice { margin: 8px 16px; font-size: 12px; }
+.look-scroll .rp-look-tip { opacity: .8; font-size: 12px; margin: 4px 0 16px; }
+.look-scroll .rp-opt-name { font-size: 12px; }
+.look-scroll .rp-opt-row { width: 100%; padding: 4px 2px; }
+.look-scroll .rp-opt-tone.tone-dark { color: var(--bg-primary); background: var(--text-primary); border-color: var(--text-primary); }
+.look-scroll .rp-theme-thumb, .look-scroll .rp-bg-thumb { height: 60px; }
+.look-scroll .rp-skin-del { opacity: 0; width: 22px; height: 22px; }
+.rp-skin-cell:hover .rp-skin-del, .rp-skin-cell:focus-within .rp-skin-del { opacity: 1; }
+.look-scroll .rp-theme-card.active, .look-scroll .rp-bg-card.active { border-color: var(--text-primary); }
+.look-scroll .active .rp-opt-name::before { content: '✓ '; }
+.look-scroll .rp-week-grid { grid-template-columns: 1fr; }
+.look-scroll .rp-week-tip { height: 32px; font-size: 13px; }
+.look-actions .rp-classic-btn, .look-scroll .rp-classic-btn { font-size: 12px; padding: 6px 10px; letter-spacing: 0; }
 .rp-look-wrap { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 0; }
 /* 主题与背景都是一条平铺带（不再按风格系列分组）：卡片直接四列换行。 */
-.rp-look-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.rp-look-row { display: flex; gap: 12px; flex-wrap: wrap; }
 /* 汇报外观下面 · 右侧「经典外观」：经典简报 + 纯白底，一个按钮同时定下两件事 */
 .rp-look-foot { display: flex; justify-content: flex-end; padding-top: 6px; }
 .rp-classic-btn {
@@ -2294,11 +2339,10 @@ defineExpose({ refreshHosting })
   background: var(--state-bg, var(--accent)); color: var(--state-fg, var(--accent-ink));
   border-color: var(--state-border, var(--accent));
 }
-/* 一行四张：十二套主题 / 十三套背景都能在两屏内看完（说明文字在 title 提示里） */
 /* 四列宽度挂在 .rp-skin-cell 上：卡片外面套了一层（为了放删除按钮），
    原来的直接子选择器 `.rp-look-row > .rp-theme-card` 不再命中，
    宽度必须由包裹层承担，卡片自己撑满 cell。 */
-.rp-look-row > .rp-skin-cell { flex: 0 0 calc((100% - 18px) / 4); min-width: 0; }
+.rp-look-row > .rp-skin-cell { flex: 0 0 calc((100% - 36px) / 4); min-width: 0; }
 .rp-look-row > .rp-skin-cell > .rp-theme-card,
 .rp-look-row > .rp-skin-cell > .rp-bg-card { width: 100%; }
 /* 弹窗里的分区标题收紧一点，保证整屏可见 */
@@ -2308,8 +2352,7 @@ defineExpose({ refreshHosting })
 .rp-zone-panel { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
 .rp-zone-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rp-zone-bar .rp-classic-btn[disabled] { opacity: 0.4; cursor: not-allowed; }
-.rp-zone-usage { font-family: var(--font-mono); font-size: 10px; opacity: 0.5; }
-.rp-zone-empty { margin: 0; font-family: var(--font-mono); font-size: 10px; opacity: 0.45; }
+.rp-zone-usage, .rp-zone-empty { margin: 0; font-size: 12px; opacity: .8; line-height: 1.6; }
 /* 图库：点缩略图 = 指派给当前区域 */
 .rp-zone-lib { display: flex; gap: 6px; flex-wrap: wrap; }
 .rp-zone-lib-item { position: relative; width: 76px; display: flex; flex-direction: column; gap: 2px; }

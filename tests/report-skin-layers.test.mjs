@@ -56,14 +56,17 @@ test('导入的背景皮肤：伪元素被守卫压到 z-index 0', () => {
   )
 })
 
-test('导出的主题 JSON：标题栏不带背景色', () => {
-  // 皮肤包里的 --rt-title-bg 一律写成 transparent，原主题的色块不会被带出去
-  assert.match(sheet, /name === '--rt-title-bg'\) return '  --rt-title-bg: transparent;'/, '导出时标题栏背景固定透明')
-  // 原本靠深底托白字的主题，导出后标题字色换回正文色，否则白字看不见
-  assert.match(sheet, /name === '--rt-title-fg' && titleBgIsPainted\) return '  --rt-title-fg: ' \+ inkColor/, '去底色时同步修正标题字色')
+test('导出主题保留原始标题色，自定义标题色独立保存以便重置', () => {
+  assert.doesNotMatch(sheet, /name === '--rt-title-(bg|fg)'/)
+  assert.match(sheet, /appearance: look\.settings/)
+  const appearance = { 'color/title-bg': '#002244', 'color/title-fg': '#ffffff' }
+  const theme = { css: ':scope { --rt-title-bg: #123; --rt-title-fg: #abc; }', appearance }
+  const parsed = parseSkinPackage({ theme })
+  assert.equal(parsed.skin.theme.css, theme.css)
+  assert.deepEqual(parsed.skin.theme.appearance, appearance)
 })
 
-test('皮肤包示例：能被自己的解析器接受，且默认不带标题栏背景 / 底部粗线', () => {  const pkg = buildSkinExample()
+test('皮肤包示例：能被自己的解析器接受，标题文字后可见画布且无底部粗线', () => {  const pkg = buildSkinExample()
   const parsed = parseSkinPackage(pkg)
   assert.equal(parsed.ok, true, '示例必须能被导入（parseSkinPackage 通过）')
   assert.ok(parsed.skin.theme && parsed.skin.background, '主题与背景都要有')
@@ -72,8 +75,10 @@ test('皮肤包示例：能被自己的解析器接受，且默认不带标题�
   for (const name of SKIN_CSS_VARS) {
     assert.ok(pkg.theme.css.includes(name + ':'), `示例主题缺少变量 ${name}`)
   }
-  // 默认无标题栏背景（只是默认值，作者可以改）
-  assert.match(pkg.theme.css, /--rt-title-bg: transparent;/, '默认标题栏透明')
+  // 标题会伸展到页签前，不能用文字块的底色盖住整行纹理。
+  assert.match(pkg.theme.css, /--rt-title-bg: transparent;/)
+  assert.match(pkg.theme.css, /\.rp-title, \.rp-author-box \{ background: transparent;/)
+  assert.doesNotMatch(pkg.theme.css, /\.rp-title, \.rp-author-box, \.rp-game-tabs/)
   // 默认没有底部粗线（注释里举例的写法不算）
   const cssNoComments = pkg.theme.css.replace(/\/\*[\s\S]*?\*\//g, '')
   assert.equal(/\.rp-title-row\s*\{[^}]*box-shadow/.test(cssNoComments), false, '默认不给标题栏加 box-shadow')

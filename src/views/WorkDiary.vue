@@ -21,14 +21,15 @@
 
     <div>
       <!-- Toolbar -->
-      <div class="local-toolbar">
-        <span class="view-tabs">
-          <span class="tl-entry-btn" :class="{ active: sortMode === 'time' }" @click="setSortMode('time')">时间</span>
-          <span class="tl-entry-btn" :class="{ active: sortMode === 'fee' }" @click="setSortMode('fee')">金额</span>
-          <span class="tl-entry-btn" :class="{ active: sortMode === 'game' }" @click="setSortMode('game')">游戏</span>
+      <div class="local-toolbar list-toolbar">
+        <span class="sort-caption">排序</span>
+        <span class="view-tabs" role="group" aria-label="记录排序">
+          <button class="tl-entry-btn" :aria-pressed="sortMode === 'time'" :class="{ active: sortMode === 'time' }" @click="setSortMode('time')">时间</button>
+          <button class="tl-entry-btn" :aria-pressed="sortMode === 'fee'" :class="{ active: sortMode === 'fee' }" @click="setSortMode('fee')">金额</button>
+          <button class="tl-entry-btn" :aria-pressed="sortMode === 'game'" :class="{ active: sortMode === 'game' }" @click="setSortMode('game')">游戏</button>
         </span>
         <label class="select-limit-box" title="最多可同时选中的记录数">
-          <span>选中</span>
+          <span>多选上限</span>
           <input type="number" min="1" v-model.number="selectLimit" />
         </label>
         <div class="toolbar-spacer"></div>
@@ -52,7 +53,11 @@
       </div>
 
       <!-- 数据列表：按项目聚合，一个项目一行（托管 30 天也只有一条），明细在弹窗里 -->
-      <div class="song-list" :key="listKey">
+      <div class="song-list record-list diary-list" :key="listKey">
+        <div v-if="groupedRecords.length" class="record-columns">
+          <span>昵称 / 账号与日期</span><span>游戏</span><span>执行情况</span>
+          <span>服务项目</span><span class="amount">金额</span><span>操作</span>
+        </div>
         <div
           v-for="(g, idx) in groupedRecords"
           :key="g.key"
@@ -62,13 +67,13 @@
           @click="toggleSelect(g.key)"
         >
           <div class="song-info">
-            <div class="song-name">{{ g.displayName }}</div>
+            <div class="song-name" :title="g.displayName">{{ g.displayName }}</div>
             <div class="song-artist">
               {{ maskAccount(g.account) || '无账号' }} · {{ dateRangeText(g) }}<template v-if="g.count > 1"> · 共 {{ g.count }} 条</template>
             </div>
           </div>
 
-          <div class="col-fixed">{{ g.game }}</div>
+          <div class="col-fixed" :title="g.game">{{ g.game }}</div>
 
           <div class="col-fixed">
             <span v-if="g.wasHosting">{{ g.doneCount }} / {{ g.count }} 次</span>
@@ -77,11 +82,11 @@
           </div>
 
           <div class="col-fixed">
-            <span v-if="g.service">{{ g.service }}</span>
+            <span v-if="g.service" :title="g.service">{{ g.service }}</span>
             <span class="fee-dim" v-else>—</span>
           </div>
 
-          <div class="col-fixed">
+          <div class="col-fixed amount">
             <span v-if="g.fee">¥{{ g.fee }}</span>
             <span class="fee-dim" v-else>—</span>
           </div>
@@ -487,7 +492,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .wd-income-open:hover { color: var(--btn-hover-text, #fff); background: var(--btn-hover-bg, var(--accent)); }
 
 /* ── 收入统计抽屉 ── */
-.wd-income-popup { width: 580px; max-width: calc(100vw - 48px); max-height: 86vh; }
 .wd-income-tip { margin: 0 0 10px; font-size: 12px; line-height: 1.7; opacity: 0.65; }
 .wd-income-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .wd-income-card { border: 1px solid var(--border-color); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -520,8 +524,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .wd-income-recent-svc { opacity: 0.55; }
 .wd-income-recent-row > .mono:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .wd-income-empty { margin: 0; font-size: 12px; opacity: 0.5; }
-.song-info { flex: 1.4; }
-.song-actions { margin-left: 4px; flex-shrink: 0; }
+.diary-list { --record-columns: minmax(270px, 2.2fr) 1fr 1fr 1.45fr minmax(90px,.7fr) 84px; }
+.diary-list .song-artist { white-space: normal; line-height: 1.25; }
 /* 详情弹窗里的「逐日执行明细」：一行一天，等宽数字，超高就内部滚动 */
 .wd-detail-list {
   max-height: 240px;

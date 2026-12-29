@@ -83,13 +83,13 @@
   background: transparent; color: #FFFFFF; box-shadow: none;
 }
 :is(.theme-p3r-light, .theme-p3r-dark) .local-music {
-  position: relative; isolation: isolate; overflow: hidden; background-color: var(--bg-primary);
+  position: relative; isolation: isolate; overflow-x: hidden; background-color: var(--bg-primary);
   background-image:
     linear-gradient(118deg, transparent 0%, transparent 72%, color-mix(in srgb, var(--p3r-blue) 7%, transparent) 72%, color-mix(in srgb, var(--p3r-blue) 7%, transparent) 100%),
     linear-gradient(118deg, transparent 0%, transparent 88%, color-mix(in srgb, var(--p3r-cyan) 8%, transparent) 88%, color-mix(in srgb, var(--p3r-cyan) 8%, transparent) 100%);
 }
 :is(.theme-p3r-light, .theme-p3r-dark) .local-music::before {
-  content: 'RELOAD'; position: absolute; z-index: -1; right: -2%; top: 3%;
+  content: 'RELOAD'; position: absolute; z-index: -1; right: 2%; top: 3%;
   color: color-mix(in srgb, var(--p3r-blue) 5%, transparent); font-family: var(--font-ui);
   font-weight: 900; letter-spacing: -0.08em; transform: rotate(-8deg); pointer-events: none;
 }
@@ -98,17 +98,16 @@
   content: '';
   position: absolute;
   z-index: -2;
-  right: -7%;
-  top: -8%;
-  width: 34%;
-  height: 116%;
+  right: 0;
+  top: 0;
+  width: 27%;
+  height: 100%;
   background:
     linear-gradient(152deg,
       color-mix(in srgb, var(--p3r-blue) 7%, transparent) 0 46%,
       transparent 46%, transparent 57%,
       color-mix(in srgb, var(--p3r-cyan) 5%, transparent) 57% 100%);
-  transform: skewX(-9deg);
-  transform-origin: right center;
+  clip-path: polygon(24% 0, 100% 0, 100% 100%, 0 100%);
   pointer-events: none;
 }
 /* 页头下沿只留一条线：border 保留 3px 宽度但透明（不改高度），
@@ -343,15 +342,16 @@
   to { opacity: 1; transform: none; }
 }
 @keyframes p3r-official-backdrop {
-  0% { opacity: 0; transform: translateX(22%) skewX(-9deg); }
-  62% { opacity: 1; transform: translateX(-2%) skewX(-9deg); }
-  to { opacity: 1; transform: skewX(-9deg); }
+  0% { opacity: 0; transform: translateX(22%); }
+  62% { opacity: 1; transform: translateX(-2%); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes p3r-official-modal {
   from { opacity: 0; transform: translateX(18px); clip-path: none; }
   to { opacity: 1; transform: none; clip-path: none; }
 }
-:is(.theme-p3r-light, .theme-p3r-dark) .local-music.entered { animation: p3r-official-stage var(--mv-stage) var(--mv-ease-frame) both; }
+/* 入场结束后释放 transform 的定位上下文，固定抽屉才能按窗口中线对齐。 */
+:is(.theme-p3r-light, .theme-p3r-dark) .local-music.entered { animation: p3r-official-stage var(--mv-stage) var(--mv-ease-frame) backwards; }
 :is(.theme-p3r-light, .theme-p3r-dark) .local-music.entered::after {
   animation: p3r-official-backdrop 0.18s var(--mv-ease-frame) both;
 }

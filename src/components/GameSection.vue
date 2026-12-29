@@ -22,13 +22,14 @@
       <!-- 游戏列表 -->
       <div class="gm-col-list">
         <div class="gm-col-head">游戏目录</div>
+        <input class="gm-search" type="search" aria-label="查找游戏" placeholder="搜索游戏名称或简称" v-model="gameQuery" @keydown.esc="gameQuery = ''" />
         <TransitionGroup name="mv-list" tag="div" class="gm-list-body">
           <div
-            v-for="g in games"
+            v-for="g in visibleGames"
             :key="g.id"
             class="gm-item"
             :class="{ active: g.id === currentId, off: !g.enabled || g.archived }"
-            @click="currentId = g.id"
+            tabindex="0" @keydown.enter.self="currentId = g.id" @click="currentId = g.id"
           >
           <span class="gm-bar" :style="{ background: g.enabled && !g.archived ? '#00B0FF' : '#9E9E9E' }"></span>
           <div class="gm-item-main">
@@ -44,6 +45,7 @@
             <button class="gm-btn" @click.stop="moveGame(g.id, 1)" :disabled="indexOf(g.id) === games.length - 1" title="下移">↓</button>
           </span>
           </div>
+          <div v-if="games.length && !visibleGames.length" class="gm-hint" key="gm-no-match">没有匹配的游戏</div>
           <div class="empty" v-if="!games.length" key="g-empty">
             <p>还没有游戏，点击「新增游戏」开始</p>
           </div>
@@ -54,18 +56,19 @@
       <div class="gm-col-detail" v-if="current">
         <div class="gm-detail-head">
           <span class="gm-detail-title">游戏设置</span>
-          <span class="gm-detail-id">id: {{ current.id }}（价格表 key）</span>
+          <span class="gm-detail-id">游戏 ID · {{ current.id }}</span>
         </div>
 
         <div class="gm-fields">
           <label class="gm-field">
             <span>游戏名称</span>
-            <input v-model="current.name" @change="saveGame({ name: current.name })" />
+            <input ref="nameInput" v-model="current.name" @change="saveGame({ name: current.name })" />
           </label>
           <label class="gm-field">
-            <span>key 名</span>
+            <span>价格表简称</span>
             <input v-model="current.short" placeholder="如 EF / AK" title="价格表与店铺信息以它为 key；改了以后旧数据会自动搬到新 key 上" @change="saveGame({ short: current.short })" />
           </label>
+          <p class="gm-save-note">修改后移开焦点即保存。更改简称会同步迁移价格表和店铺信息。</p>
           <div class="gm-field gm-field-btns">
             <button class="gm-act" :class="{ active: current.enabled && !current.archived }" @click="toggleGame(current.id)">
               {{ current.enabled && !current.archived ? '已启用' : '已停用' }}
@@ -76,23 +79,9 @@
           </div>
         </div>
 
-        <!-- 服务项目不再在这里维护：每日汇报里已经能直接管理（新增 / 改名 / 调价 / 删除），
-             两处都能改容易改出不一致，这里只留一句指引。 -->
-        <div class="gm-detail-head">
-          <span class="gm-detail-title">服务项目</span>
-          <span class="gm-detail-id">已移到「每日汇报」里管理</span>
-        </div>
-        <p class="gm-hint">
-          服务项目（名称 / 默认价格 / 单位 / 备注）请在「每日汇报」里新增与修改；
-          这里的改动只影响以后新建的项目，已生成的执行记录保留当时的名称快照。
-        </p>
-
-        <!-- 日报模板（任务项 / 资源项 / 卡片与布局 / 汇报人）已全部挪到
-             「每日汇报 → 模板」面板，按游戏各存一份草稿，这里不再重复维护。 -->
-        <p class="gm-hint">
-          日报模板（任务项 / 资源项 / 卡片与布局 / 汇报人）不在这里改：
-          去「每日汇报 → 模板」，切到该游戏的页签即可，各游戏互不影响。
-        </p>
+        <div class="gm-detail-head"><span class="gm-detail-title">相关设置</span></div>
+        <p class="gm-hint"><strong>服务项目</strong>在「每日汇报」中调整名称、默认价格、单位和备注。历史记录保留原名称。</p>
+        <p class="gm-hint"><strong>日报模板</strong>在「每日汇报 → 模板」中选择游戏，编辑任务、资源、卡片布局和汇报人。</p>
       </div>
 
       <div class="gm-col-detail gm-col-empty" v-else>
@@ -102,7 +91,7 @@
 
     <!-- 删除确认 -->
     <div class="modal-mask" v-if="removeTarget" @click.self="removeTarget = null">
-      <div class="edit-popup" style="max-width:420px">
+      <div class="edit-popup">
         <h4>删除游戏「{{ removeTarget.name }}」</h4>
         <p class="detail-section" v-if="removeUsage.count">
           该游戏已被 {{ removeUsage.count }} 个项目引用，无法删除。可以改为「归档」，历史数据会完整保留。
@@ -119,7 +108,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { gamesRepo } from '@/data/repos.js'
 import { renamePriceKey } from '@/composables/usePrices.js'
 import { renameShopKey } from '@/data/shop-info.js'
@@ -129,6 +118,12 @@ import {
 } from '@/services/gameService.js'
 
 const games = gamesRepo.state
+const nameInput = ref(null)
+const gameQuery = ref('')
+const visibleGames = computed(() => {
+  const match = gameQuery.value.trim().toLowerCase()
+  return games.value.filter(g => [g.name, g.short, g.id].some(v => String(v || '').toLowerCase().includes(match)))
+})
 const stats = computed(() => gameStats())
 const currentId = ref('')
 const current = computed(() => games.value.find(g => g.id === currentId.value) || null)
@@ -140,8 +135,10 @@ watch(games, (list) => {
 
 function indexOf(id) { return games.value.findIndex(g => g.id === id) }
 function addNew() {
+  gameQuery.value = ''
   const g = addGame({ name: '新游戏' })
   currentId.value = g.id
+  nextTick(() => { nameInput.value?.focus(); nameInput.value?.select() })
 }
 // 记住当前游戏上一次的 key 名：v-model 会先改掉 current.short，
 // 所以「旧值」只能来自快照，不能从 current 里读（否则 before === after，永远不搬迁）。
@@ -196,11 +193,14 @@ function saveService(svc, patch) { if (current.value) updateService(current.valu
 </script>
 
 <style scoped>
-.gm-root { display: flex; flex-direction: column; min-height: 0; }
+.gm-root { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.gm-root .local-toolbar { flex-wrap: wrap; }
+.gm-root .local-toolbar .summary-chip { border-color: var(--border-color); color: var(--text-primary); }
+.gm-root .local-toolbar .summary-chip strong { color: inherit; }
 .gm-legend { display: flex; align-items: center; gap: 12px; font-size: 11px; font-family: var(--font-mono); opacity: 0.7; }
-.gm-body { display: flex; gap: 12px; padding: 0 12px 16px; align-items: flex-start; }
+.gm-body { display: flex; min-height: 0; flex: 1; gap: 16px; padding: 16px var(--page-gutter); overflow: auto; align-items: flex-start; }
 .gm-col-list {
-  width: 300px; flex-shrink: 0;
+  width: clamp(220px,25%,330px); flex-shrink: 0; max-height: 100%; display: flex; flex-direction: column;
   border: 2px solid var(--border-color); background: var(--bg-primary);
 }
 .gm-col-head {
@@ -218,8 +218,8 @@ function saveService(svc, patch) { if (current.value) updateService(current.valu
 .gm-item.off { opacity: 0.55; }
 .gm-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; }
 .gm-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.gm-name { font-size: 13px; font-weight: 700; }
-.gm-sub { font-size: 10px; font-family: var(--font-mono); opacity: 0.6; }
+.gm-name { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.gm-sub { font-size: 11px; font-family: var(--font-mono); opacity: .75; overflow-wrap: anywhere; }
 .gm-tag {
   font-size: 10px; font-family: var(--font-mono); padding: 1px 5px;
   border: 1px solid currentColor; opacity: 0.7;
@@ -227,7 +227,7 @@ function saveService(svc, patch) { if (current.value) updateService(current.valu
 .gm-item-actions { display: flex; flex-direction: column; gap: 1px; }
 
 .gm-btn {
-  font-size: 9px; line-height: 1.3; padding: 0 5px;
+  font-size: 12px; line-height: 1.3; min-width: 24px; min-height: 22px; padding: 0 5px;
   border: 1px solid var(--border-color); background: var(--bg-secondary);
   color: var(--text-primary); cursor: pointer; font-family: var(--font-mono);
 }
@@ -246,11 +246,11 @@ function saveService(svc, patch) { if (current.value) updateService(current.valu
   gap: 8px; padding: 4px 0; margin-bottom: 8px;
   border-bottom: 1px solid var(--border-color);
 }
-.gm-detail-title { font-size: 12px; font-weight: 800; letter-spacing: 1px; }
+.gm-detail-title { font-size: 14px; font-weight: 800; letter-spacing: 1px; overflow-wrap: anywhere; }
 .gm-detail-id { font-size: 10px; font-family: var(--font-mono); opacity: 0.5; }
 .gm-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-bottom: 14px; }
 .gm-field { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.gm-field > span { width: 64px; opacity: 0.55; font-family: var(--font-mono); font-size: 11px; flex-shrink: 0; }
+.gm-field > span { width: 76px; opacity: .9; font-size: 13px; flex-shrink: 0; }
 .gm-field input {
   flex: 1; min-width: 0; height: 28px; padding: 0 8px;
   border: 2px solid var(--border-color); background: var(--bg-secondary);
@@ -296,7 +296,17 @@ function saveService(svc, patch) { if (current.value) updateService(current.valu
   font-family: var(--font-mono); font-size: 13px; cursor: pointer; flex-shrink: 0;
 }
 .gm-del:hover { background: #d00; border-color: #d00; color: #fff; }
-.gm-hint { font-size: 11px; opacity: 0.5; line-height: 1.6; margin-top: 12px; }
+.gm-hint { font-size: 13px; line-height: 1.7; margin: 12px; }
+.gm-hint strong { margin-right: 14px; }
+.gm-list-body { overflow: auto; scrollbar-width: thin; }
+.gm-search { margin: 10px; padding: 6px 8px; min-width: 0; border: 1px solid var(--border-color); background: var(--bg-secondary); color: inherit; }
+.gm-field input { height: 34px; font-size: 13px; }
+.gm-field-btns { margin: 8px 0 10px; gap: 10px; }
+.gm-field-btns .danger { margin-left: auto; }
+.gm-save-note { grid-column: 1 / -1; font-size: 12px; opacity: .8; margin: 0; }
+.gm-detail-head { margin-bottom: 16px; padding: 6px 0 10px; }
+.gm-detail-id { font-size: 12px; opacity: .75; }
+@media (max-width: 1020px) { .gm-fields { grid-template-columns: minmax(0,1fr); } }
 
 /* 日报预设 */
 /* （日报模板区块已移到日报页「模板」面板，相关样式随之移除） */
