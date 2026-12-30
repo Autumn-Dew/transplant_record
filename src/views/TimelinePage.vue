@@ -277,7 +277,7 @@ import SkillCues from '@/components/rotation/SkillCues.vue'
 import { colors, uid, place, tick, formatTime, example, newPlan, importPlan, exportPlan } from '@/domain/rotation.js'
 import { rotations, rotationReset } from '@/data/rotations.js'
 import { keyFromEvent, pageActions, rates } from '../../electron/rotation-shortcuts.mjs'
-import { keyLabel, skillBinding, skillInput } from '../../electron/rotation-input.mjs'
+import { keyLabel, skillBinding, skillInput, skillKeyCodes } from '../../electron/rotation-input.mjs'
 import { useRotation } from '@/composables/useRotation.js'
 import { usePageEnter } from '@/composables/usePageEnter.js'
 
@@ -596,7 +596,7 @@ function download() {
   link.click()
   setTimeout(() => URL.revokeObjectURL(url),2000)
 }
-const skillKeys = computed(() => new Set(rows.value.map(row=>skillBinding(row.key)?.vk).filter(Boolean)))
+const skillKeys = computed(() => new Set(rows.value.flatMap(row=>skillKeyCodes(skillBinding(row.key)))))
 function nudge(field,delta) {
   const row = selected.value
   if (row) changeStep({...row, [field]:tick(row[field]+delta)})

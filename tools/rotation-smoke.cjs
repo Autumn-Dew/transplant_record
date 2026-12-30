@@ -162,8 +162,59 @@ async function main() {
     await click('.timeline-page [aria-label=复位]')
     assert.equal(win.webContents.getBackgroundThrottling(),throttled)
     assert(!win.isWindowMessageHooked(0xff))
+
+    // 主窗口保持隐藏。事件订阅正常时，游戏里有时只能读到数字键状态。
+    const editSkillKey = async (index,value) => {
+      await run(`document.querySelectorAll('.edit-skill')[${index}].click();true`)
+      await run(`(()=>{
+        const input=document.querySelector('.edit-dialog input[maxlength="24"]')
+        input.value=${JSON.stringify(value)}
+        input.dispatchEvent(new Event('input',{bubbles:true}))
+        input.dispatchEvent(new Event('change',{bubbles:true}))
+      })()`)
+      await click('.edit-dialog button[type=submit]')
+    }
+    await editSkillKey(0,'1×3')
+    await click('.timeline-page .play')
+    await expect('1×3')
+    assert(replay && !win.isFocused())
+    down.add(49)
+    await delay(120)
+    assert.equal(await key(),'11/3','上排 1 只收到按键状态时也要推进')
+    replay(false,49)
+    replay(false,49,true)
+    await delay(80)
+    assert.equal(await key(),'11/3','迟来的事件和松开后的旧状态不能重复计数')
+    down.clear()
+    await delay(60)
+    replay(false,97)
+    replay(false,97,true)
+    await expect('12/3')
+    await delay(60)
+    down.add(97)
+    await expect('R×2')
+    down.clear()
+    assert.equal(await current(),'R×2')
+    await click('.timeline-page [aria-label=复位]')
+    assert(!win.isWindowMessageHooked(0xff))
+    // 主进程收到下一步数字键时，页面可能还没发回上一步完成后的新时刻。
+    await editSkillKey(2,'2')
+    await click('.timeline-page .play')
+    for (let i=0;i<3;i++) {
+      replay(false,49)
+      replay(false,49,true)
+    }
+    replay(false,50)
+    replay(false,50)
+    replay(false,50,true)
+    await delay(180)
+    assert.equal(await key(),'21/2','紧随前一步的数字键需计入下一步一次')
+    replay(false,98)
+    replay(false,98,true)
+    await expect('Q')
+    await click('.timeline-page [aria-label=复位]')
     assert.deepEqual(errors,[])
-    console.log('PASS 后台按键推进、连击、暂停与恢复、悬浮窗同步、轮询回退')
+    console.log('PASS 后台按键推进、数字行和小键盘、连击、暂停与恢复、悬浮窗同步、轮询回退')
     return
   }
   await shot(win,'empty')

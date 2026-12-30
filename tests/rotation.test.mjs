@@ -5,7 +5,7 @@ import {
   positionAt, cuesAt, rollingAt, stepAt, stepFeedback, advanceStep, exportPlan, importPlan,
 } from '../src/domain/rotation.js'
 import { createSkillCheck, skillBinding } from '../electron/rotation-input.mjs'
-import { decodeInput } from '../electron/rotation-raw-input.cjs'
+import { decodeInput, digitMonitor } from '../electron/rotation-raw-input.cjs'
 import { snapDistance, position, resized } from '../electron/rotation-position.cjs'
 import { actions, pageActions, captureShortcut, defaults, readShortcuts, shortcutProblem } from '../electron/rotation-shortcuts.mjs'
 
@@ -180,6 +180,96 @@ test('组合键录入、清除、恢复、冲突校验，普通单键不能注�
   assert.match(shortcutProblem({...defaults,lock:defaults.reset}),/另一项/)
   assert.match(shortcutProblem({...defaults,reset:'Alt+P'}),/主窗口/)
   assert.equal(shortcutProblem(defaults),'')
+})
+
+test('数字技能接受主键盘和小键盘，按住不连计，组合键及保留快捷键仍按实际键区区分', () => {
+  for (let n=0; n<=9; n++) {
+    const down=new Set(), updates=[]
+    const rows=[{id:'digit',key:String(n),at:0,end:1,presses:2}]
+    const poll=createSkillCheck({rows,total:1,clock:{at:0,input:'step'}},[],
+      vk=>down.has(vk),r=>updates.push(r))
+    for (const vk of [48+n,96+n]) {
+      down.add(vk); poll(0); poll(0)
+      down.clear(); poll(0)
+    }
+    assert.deepEqual(updates,[{digit:{hits:1,miss:false}},{digit:true}])
+  }
+  for (const name of ['Num2','Numpad2','小键盘2']) {
+    assert.deepEqual(skillBinding('Ctrl+'+name+'×3'),{vk:98,mask:1,presses:3})
+  }
+  const held=new Set([17]), updates=[]
+  const rows=[{id:'digit',key:'Ctrl+２',at:0,end:1}]
+  const poll=createSkillCheck({rows,total:1,clock:{at:0,stamp:0,rate:1}},['Ctrl+num2'],
+    vk=>held.has(vk),r=>updates.push(r))
+  held.add(98); poll(10)
+  assert.deepEqual(updates,[])
+  held.delete(98); poll(20)
+  held.add(50); poll(30)
+  assert.deepEqual(updates,[{digit:true}])
+})
+
+test('自动换步接收紧接着的数字命中，按住不重复计数，手动定位丢弃提前命中', () => {
+  const rows=[{id:'a',key:'Q',at:0,end:1},{id:'b',key:'1',at:1,end:2,presses:2}]
+  const held=new Set(), results=[]
+  const start=(at,advancedFrom,pending)=>createSkillCheck({
+    rows,total:2,clock:{input:'step',at,stamp:20+at,advancedFrom},pending,
+  },[],vk=>held.has(vk),r=>results.push(r))
+  const first=start(0)
+  held.add(81); first(20)
+  held.add(97); first(21); first(22)
+  assert.deepEqual(results,[{a:true}])
+  const manual=start(1,null,first.pending)
+  manual(23)
+  assert.equal(results.length,1)
+  const next=start(1,20,first.pending)
+  next(24); next(25)
+  assert.deepEqual(results,[{a:true},{b:{hits:1,miss:false}}])
+  held.clear(); next(26)
+  held.add(49); next(27)
+  assert.deepEqual(results.at(-1),{b:true})
+})
+
+test('数字补检只查询配置的键，过滤松开后的滞后状态，不清除仅有事件的按住键', () => {
+  const held=new Set([49]), sys=new Set(), read=new Set()
+  const monitor=digitMonitor(new Set([49,97,69,1]),held,vk=>{ read.add(vk); return sys.has(vk) })
+  monitor.sample()
+  assert.deepEqual(read,new Set([49,97]))
+  assert.equal(held.size,0)
+  monitor.event(49,true); held.add(49)
+  monitor.sample()
+  assert(held.has(49))
+  sys.add(49); monitor.sample()
+  monitor.event(49,false); held.delete(49)
+  monitor.sample(); monitor.sample()
+  assert.equal(held.size,0)
+  sys.clear(); monitor.sample()
+  sys.add(49); monitor.sample()
+  assert(held.has(49))
+  assert.equal(digitMonitor(new Set([1,69]),held,()=>false),null)
+})
+
+test('后台数字按物理键位兜底，不把独立导航键当作小键盘', () => {
+  const header=24, packet=Buffer.alloc(header+24)
+  packet.writeUInt32LE(1)
+  const events=[]
+  function press(vk,scan,flags=0) {
+    packet.writeUInt16LE(vk,header+6)
+    packet.writeUInt16LE(scan,header)
+    for (const up of [0,1]) {
+      packet.writeUInt16LE(flags|up,header+2)
+      decodeInput(packet,packet.length,header,new Set([48,49,96,97,104]),(k,on)=>events.push([k,on]))
+    }
+  }
+  press(49,2)
+  press(0,11)
+  press(35,79,2) // 独立 End
+  press(38,72,2) // 独立 ↑
+  press(35,79)
+  press(45,82)
+  press(38,72)
+  press(0,2,4)
+  press(0xff,2)
+  assert.deepEqual(events,[49,48,97,96,104].flatMap(k=>[[k,true],[k,false]]))
 })
 
 test('检测只读技能键和修饰键，按错、补按、按住、预按、并发同键与结束', () => {

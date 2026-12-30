@@ -6,6 +6,9 @@ const RIDEV_REMOVE = 1
 const MOUSE = 2
 const KEYBOARD = 6
 const buttons = [1, 2, 4, 5, 6]
+// 数字小键盘在不同 Num Lock 状态下可能上报导航键。独立导航键带 E0 前缀。
+const padCodes = new Map([0x52,0x4f,0x50,0x51,0x4b,0x4c,0x4d,0x47,0x48,0x49]
+  .map((scan,n)=>[scan,96+n]))
 
 // RAWINPUTHEADER 后是 RAWMOUSE 或 RAWKEYBOARD。忽略位移、滚轮和非排轴键。
 function decodeInput(packet, size, header, keys, change) {
@@ -22,9 +25,48 @@ function decodeInput(packet, size, header, keys, change) {
     }
   } else if (type === 1) {
     let vk = packet.readUInt16LE(header+6)
+    const flags = packet.readUInt16LE(header+2)
+    const make = packet.readUInt16LE(header)
+    if (vk>=0xff || make===0xff) return
+    if (!(flags & 6)) {
+      const scan = make & 0x7f
+      const digit = scan>=2 && scan<=11 ? 48+(scan-1)%10 : padCodes.get(scan)
+      if (digit && keys.has(digit)) vk = digit
+    }
     // 左右 Shift、Ctrl、Alt 与技能绑定共用一个修饰键编号。
     if (vk>=160 && vk<=165) vk = 16+Math.floor((vk-160)/2)
-    if (keys.has(vk)) change(vk,!(packet.readUInt16LE(header+2) & 1))
+    if (keys.has(vk)) change(vk,!(flags & 1))
+  }
+}
+
+// 事件订阅成功也可能漏掉单次数字键。两条路径共用按住集合，避免重复命中。
+function digitMonitor(keys, held, read) {
+  const digits = [...keys].filter(vk=>(vk>=48 && vk<=57) || (vk>=96 && vk<=105))
+  if (!digits.length) return null
+  const observed = new Set(digits.filter(vk=>held.has(vk)))
+  const released = new Set()
+  return {
+    event(vk, pressed) {
+      if (!digits.includes(vk)) return
+      if (pressed) released.delete(vk)
+      else {
+        observed.delete(vk)
+        // 松开消息可能早于系统状态更新。先等状态复位，下一次真实按下仍立即响应。
+        released.add(vk)
+      }
+    },
+    sample() {
+      for (const vk of digits) {
+        if (!read(vk)) {
+          released.delete(vk)
+          // 仅凭事件按下的键，在系统状态不可读时仍需等待松开事件。
+          if (observed.delete(vk)) held.delete(vk)
+        } else if (!released.has(vk)) {
+          observed.add(vk)
+          held.add(vk)
+        }
+      }
+    },
   }
 }
 
@@ -107,4 +149,4 @@ function watchSkillKeys(win, keys, change, failed) {
     configure(false)
   }
 }
-module.exports = { watchSkillKeys, decodeInput }
+module.exports = { watchSkillKeys, decodeInput, digitMonitor }

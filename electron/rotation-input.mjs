@@ -10,10 +10,13 @@ const special = new Map(Object.entries({
 const modifiers = { CTRL:1, ALT:2, SHIFT:4 }
 function singleBinding(key) {
   if (typeof key !== 'string' || key.length>24) return null
-  const parts = key.toUpperCase().split('+').map(k => k.trim())
+  const parts = key.toUpperCase().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0))
+    .split('+').map(k => k.trim())
   const base = parts.pop()
   let vk = special.get(base)
   if (/^[A-Z0-9]$/.test(base)) vk = base.charCodeAt(0)
+  if (/^(?:NUM(?:PAD)?|小键盘)\s*\d$/.test(base)) vk = 96 + Number(base.at(-1))
+  if (/^DIGIT\d$/.test(base)) vk = base.charCodeAt(5)
   if (/^F([1-9]|1\d|2[0-4])$/.test(base)) vk = 111 + Number(base.slice(1))
   if (!vk || (modifiers[base] && parts.length)) return null
   let mask = modifiers[base] || 0
@@ -40,6 +43,13 @@ export function skillBinding(key) {
   return input.presses>1 ? { ...binding, presses:input.presses } : binding
 }
 
+// 技能中的普通数字可用两组数字键。Num1 等显式小键盘写法和全局快捷键仍限定键区。
+export function skillKeyCodes(binding) {
+  if (!binding) return []
+  const {vk} = binding
+  return vk>=48 && vk<=57 ? [vk,vk+48] : [vk]
+}
+
 export function keyLabel(key, presses) {
   return presses>1 && key ? key+'×'+presses : key
 }
@@ -60,14 +70,14 @@ export function playbackPosition(clock, total, now) {
 
 // 仅在技能键按下的瞬间比较。每次按下最多确认一个动作，按住不会连续命中。
 // 只有未完成的连击需要传递部分进度，最终命中仍用 true，保持单键和推进逻辑一致。
-export function createSkillCheck({rows, clock, total, completed=[], progress={}}, reserved, down, publish, ignoreMouse=()=>false) {
+export function createSkillCheck({rows, clock, total, completed=[], progress={}, pending}, reserved, down, publish, ignoreMouse=()=>false) {
   clock = {playing:true, ...clock}
   const steps = rows.map(row => ({ ...row, binding:skillBinding(row.key) })).filter(s=>s.binding)
-  const keys = [...new Set(steps.map(s=>s.binding.vk))]
+  const keys = [...new Set(steps.flatMap(s=>skillKeyCodes(s.binding)))]
   const ignored = reserved.map(skillBinding).filter(Boolean)
   const held = new Set(keys.filter(down))
   let index = 0, cycle = 0, active = []
-  let dirty = false
+  let dirty = false, awaitingStep = false
   const byKey = clock.input==='step'
   const results = new Map()
   if (byKey) {
@@ -76,6 +86,10 @@ export function createSkillCheck({rows, clock, total, completed=[], progress={}}
       const hits = progress[step.id]
       if (completed.includes(step.id)) results.set(step.id,true)
       else if (Number.isInteger(hits) && hits>0 && hits<required(step)) results.set(step.id,{hits,miss:false})
+      else if (pending && clock.advancedFrom!=null && clock.advancedFrom===pending.stamp && step.id===pending.id) {
+        results.set(step.id,required(step)>1 ? {hits:1,miss:false} : true)
+        dirty = true
+      }
     }
   }
   function required(step) { return step.presses ?? step.binding.presses ?? 1 }
@@ -85,9 +99,17 @@ export function createSkillCheck({rows, clock, total, completed=[], progress={}}
   function match(vk) {
     if (vk<=6 && ignoreMouse()) return
     const mask = (down(17)?1:0) | (down(18)?2:0) | (down(16)?4:0)
-    const same = b => b.vk===vk && b.mask===mask
-    if (ignored.some(same)) return
-    const candidates = active.filter(s=>same(s.binding))
+    if (ignored.some(b=>b.vk===vk && b.mask===mask)) return
+    const same = s=>s.binding.mask===mask && skillKeyCodes(s.binding).includes(vk)
+    // 上一步已上报完成，页面还未回传新时刻。只暂存下一步首个命中动作的 ID。
+    if (awaitingStep) {
+      if (poll.pending) return
+      const next = steps.find(s=>s.at>clock.at) || (clock.loop && steps.find(s=>s.at>=(clock.loopFrom || 0)))
+      const hit = next && steps.find(s=>s.at===next.at && same(s))
+      if (hit) poll.pending = {stamp:clock.stamp,id:hit.id}
+      return
+    }
+    const candidates = active.filter(same)
     if (!candidates.length && vk>=16 && vk<=18) return
     const target = (candidates.length ? candidates : active).find(s=>results.get(s.id)!==true)
     if (!target) return
@@ -119,7 +141,7 @@ export function createSkillCheck({rows, clock, total, completed=[], progress={}}
     }).sort((a,b)=>a.order-b.order)
     return true
   }
-  return (now, syncHeld = false) => {
+  function poll(now, syncHeld = false) {
     if (!byKey && !updateActive(now)) return false
     for (const vk of keys) {
       if (!down(vk)) held.delete(vk)
@@ -128,7 +150,12 @@ export function createSkillCheck({rows, clock, total, completed=[], progress={}}
         if (!syncHeld && active.length) match(vk)
       }
     }
-    if (dirty) { publish(Object.fromEntries(results)); dirty=false }
+    if (dirty) {
+      awaitingStep = byKey && active.every(s=>results.get(s.id)===true)
+      publish(Object.fromEntries(results))
+      dirty = false
+    }
     return true
   }
+  return poll
 }

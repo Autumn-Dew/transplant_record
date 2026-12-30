@@ -48,7 +48,7 @@ export function useRotation(visible, editing) {
     const stamp = clockNow()
     const {at,round} = playbackPosition(clock.value, total.value, stamp)
     const wrapped = action.at == null && !!(clock.value.wrapped || round)
-    clock.value = { ...clock.value, at, stamp, wrapped, ...action }
+    clock.value = { ...clock.value, at, stamp, wrapped, advancedFrom:null, ...action }
   }
   function toggle() {
     if (!total.value) return notify('先把技能加入时间轴')
@@ -207,7 +207,7 @@ export function useRotation(visible, editing) {
     const {results, rearm} = stepFeedback(rows.value,c,feedback.value,incoming)
     const next = advanceStep(rows.value,c,results,total.value)
     feedback.value = next ? {} : results
-    if (next) transport({...next, wrapped:next.playing && (c.wrapped || next.at<=c.at)})
+    if (next) transport({...next, advancedFrom:c.stamp, wrapped:next.playing && (c.wrapped || next.at<=c.at)})
     else if (rearm) transport({})
   })
   watch([clock, matchable, keysEnabled], async ([c,steps,active],_,cleanup) => {

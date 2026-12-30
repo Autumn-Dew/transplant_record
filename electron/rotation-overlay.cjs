@@ -5,7 +5,7 @@ const fs = require('fs')
 const shortcutModule = import('./rotation-shortcuts.mjs')
 const inputModule = import('./rotation-input.mjs')
 const { readSkillKey } = require('./rotation-win32.cjs')
-const { watchSkillKeys } = require('./rotation-raw-input.cjs')
+const { watchSkillKeys, digitMonitor } = require('./rotation-raw-input.cjs')
 const { attachGuides } = require('./rotation-guides.cjs')
 const { resized } = require('./rotation-position.cjs')
 const panelWidth = mode => mode === 'single' ? 216 : mode === 'detail' ? 668 : 416
@@ -22,12 +22,13 @@ function attachRotationOverlay(main, dataDir) {
   let revision = 0
   let check, restoreThrottle
   let watched = new Set()
-  let unwatch
+  let unwatch, digits
   const eventHeld = new Set()
 
   function releaseInput() {
     unwatch?.()
     unwatch = null
+    digits = null
     watched.clear()
     eventHeld.clear()
   }
@@ -50,8 +51,12 @@ function attachRotationOverlay(main, dataDir) {
       setImmediate(()=>{ if (revision===id) stopCheck() })
     }
   }
+  function poll() {
+    digits?.sample()
+    tick()
+  }
   function down(vk) {
-    // 已订阅的键只认按下和松开事件。松开后轮询可能仍读到旧的按下状态。
+    // 订阅期间统一读取已合并的状态，避免一个按键在同一步命中两次。
     if (unwatch && watched.has(vk)) return eventHeld.has(vk)
     return readSkillKey(vk)
   }
@@ -65,14 +70,17 @@ function attachRotationOverlay(main, dataDir) {
         if (watched === keys && unwatch) {
           unwatch()
           unwatch = null
+          digits = null
           eventHeld.clear()
           // 切换输入源时只同步当前按住的键，不补算一次按下。
           tick(true)
-          if (!checkTimer) checkTimer = setInterval(tick,12)
+          if (!checkTimer) checkTimer = setInterval(poll,12)
         }
       })
       unwatch = watchSkillKeys(main,keys,(vk,isDown)=>{
-        if (!check || watched!==keys || isDown===eventHeld.has(vk)) return
+        if (!check || watched!==keys) return
+        digits?.event(vk,isDown)
+        if (isDown===eventHeld.has(vk)) return
         if (isDown) eventHeld.add(vk)
         else eventHeld.delete(vk)
         tick()
@@ -82,7 +90,10 @@ function attachRotationOverlay(main, dataDir) {
       unwatch = null
     }
     // 仅在新订阅时取一次快照，播放前已经按住的键需先松开。
-    if (unwatch) for (const vk of keys) if (readSkillKey(vk)) eventHeld.add(vk)
+    if (unwatch) {
+      for (const vk of keys) if (readSkillKey(vk)) eventHeld.add(vk)
+      digits = digitMonitor(keys,eventHeld,readSkillKey)
+    }
   }
   // 只在已配置的鼠标键刚按下时判断，避免点击播放控制或拖动悬浮窗也算作普攻。
   function overControls() {
@@ -100,7 +111,7 @@ function attachRotationOverlay(main, dataDir) {
     if (process.platform !== 'win32' || !state.clock?.playing || !Number.isFinite(state.total) ||
         state.total<=0 || !Array.isArray(state.rows)) { stopCheck(); return false }
     const request = ++revision
-    const { createSkillCheck, skillBinding } = await inputModule
+    const { createSkillCheck, skillBinding, skillKeyCodes } = await inputModule
     if (request!==revision || main.isDestroyed()) return true
     const publish = results => main.webContents.send('rotation:match',state.clock.stamp,results)
     try {
@@ -108,7 +119,7 @@ function attachRotationOverlay(main, dataDir) {
       for (const row of state.rows) {
         const binding = skillBinding(row.key)
         if (!binding) continue
-        keys.add(binding.vk)
+        for (const vk of skillKeyCodes(binding)) keys.add(vk)
         if (binding.mask & 1) keys.add(17)
         if (binding.mask & 2) keys.add(18)
         if (binding.mask & 4) keys.add(16)
@@ -119,12 +130,14 @@ function attachRotationOverlay(main, dataDir) {
         if (restoreThrottle) main.webContents.setBackgroundThrottling(false)
       }
       bindInput(keys)
-      check = createSkillCheck(state, [...registered.values(),'Alt+P'], down, publish, overControls)
-      // 按键推进直接由事件驱动。计时模式和轮询后备路径才需要定时器。
-      if (unwatch && state.clock.input==='step') {
+      const pending = check?.pending
+      check = createSkillCheck({...state,pending}, [...registered.values(),'Alt+P'], down, publish, overControls)
+      if (pending) tick()
+      // 仅为数字补检、计时模式或全量轮询保留定时器。
+      if (unwatch && !digits && state.clock.input==='step') {
         clearInterval(checkTimer)
         checkTimer = null
-      } else if (!checkTimer) checkTimer = setInterval(tick,12)
+      } else if (!checkTimer) checkTimer = setInterval(poll,12)
       return true
     } catch { stopCheck(); return false }
   })
