@@ -97,6 +97,7 @@ svg{width:15px;height:15px;stroke:currentColor;stroke-width:1.6;fill:none}
 .more{anchor-name:--plan-menu;width:34px}
 .actions{position:fixed;position-anchor:--plan-menu;inset:anchor(bottom) anchor(right) auto auto;margin:2px 0 0;width:154px;padding:4px;background:var(--paper);color:var(--text-primary);border:1px solid var(--rule-strong);box-shadow:0 7px 24px #0002}
 .actions button{justify-content:flex-start;padding:0 12px;width:100%;height:34px}
+.actions,[role=tab][aria-selected=true]{clip-path:var(--rotation-card,none)}
 .actions button:nth-child(3),.danger{border-top:1px solid var(--soft)}
 .danger{color:var(--warn)}
 </style>

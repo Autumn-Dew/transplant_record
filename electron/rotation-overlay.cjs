@@ -25,6 +25,16 @@ function attachRotationOverlay(main, dataDir) {
     clearInterval(checkTimer)
     checkTimer = null
   }
+  // 只在已配置的鼠标键刚按下时判断，避免点击播放控制或拖动悬浮窗也算作普攻。
+  function overControls() {
+    const point = screen.getCursorScreenPoint()
+    function inside(win) {
+      if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return false
+      const { x,y,width,height } = win.getBounds()
+      return point.x>=x && point.x<x+width && point.y>=y && point.y<y+height
+    }
+    return (main.isFocused() && inside(main)) || (!latest?.locked && inside(overlay))
+  }
   ipcMain.handle('rotation:check', async (event, state) => {
     if (event.sender !== main.webContents) return false
     stopCheck()
@@ -36,7 +46,7 @@ function attachRotationOverlay(main, dataDir) {
     if (request!==revision || main.isDestroyed()) return true
     const publish = results => main.webContents.send('rotation:match',state.clock.stamp,results)
     try {
-      const poll = createSkillCheck(state, [...registered.values(),'Alt+P'], readSkillKey, publish)
+      const poll = createSkillCheck(state, [...registered.values(),'Alt+P'], readSkillKey, publish, overControls)
       checkTimer = setInterval(() => {
         if (main.isDestroyed() || !poll(performance.timeOrigin + performance.now())) stopCheck()
       }, 12)

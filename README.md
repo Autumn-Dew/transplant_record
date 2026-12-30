@@ -1,17 +1,17 @@
 # 代肝记录
 
-**v1.0.71 · Windows x64**
+**v1.0.71-r2 · Windows x64**
 
 一款在本机管理游戏代肝订单的桌面应用。可以维护服务价格、跟踪托管进度、生成每日汇报，也可以用排轴器练习技能循环。无需注册账号。
 
-[下载安装包](https://github.com/Autumn-Dew/transplant_record/releases/download/v1.0.71/Transplant-Record-1.0.71-setup.exe) · [本版更新](docs/releases/v1.0.71.md) · [全部版本](https://github.com/Autumn-Dew/transplant_record/releases)
+[下载安装包](https://github.com/Autumn-Dew/transplant_record/releases/download/v1.0.71-r2/Transplant-Record-1.0.71-r2-setup.exe) · [本版更新](docs/releases/v1.0.71-r2.md) · [全部版本](https://github.com/Autumn-Dew/transplant_record/releases)
 
 [使用说明](docs/user-guide.md) · [排轴器与快捷键](docs/rotation.md) · [皮肤下载与制作](docs/skins.md) · [开发与验证](docs/project-overview.md)
 
 ## 安装与升级
 
 1. 已有数据的用户先到「设置 → 数据 → 备份全部数据」导出 JSON，存放到安装目录之外。请勿公开备份文件。
-2. 从系统托盘退出旧版，运行 `Transplant-Record-1.0.71-setup.exe`。安装后到「设置 → 关于本应用」核对版本。
+2. 从系统托盘退出旧版，运行 `Transplant-Record-1.0.71-r2-setup.exe`。应用内仍显示 1.0.71。打开排轴器，添加或编辑技能时能看到「按键次数」和五个鼠标键按钮，即为 r2 修订版。
 3. 本版沿用原应用名和数据目录。升级后先看游戏列表和托管进度，正常时无需重新导入备份。换电脑请看[备份与恢复](docs/user-guide.md#备份与恢复)。
 
 在「设置 → 使用说明」可以离线阅读八个章节。选一个章节直接查看步骤，按 Esc 关闭。
@@ -26,7 +26,13 @@
 | 做日报或更换画布外观 | [日报页签与导出](docs/user-guide.md#日报与皮肤) · [配套皮肤](docs/skins.md) |
 | 编排和练习技能 | [四秒练习示例](docs/rotation.md#试排一段四秒的循环) · [悬浮窗](docs/rotation.md#悬浮窗) · [按键设置](docs/rotation.md#全局快捷键) |
 
-## 1.0.71 新增排轴器
+## 排轴器
+
+**三次普攻只需一张卡片。** 新建技能时连点三次「左键」，或把「按键次数」设为 3。预览显示「左键×3」后保存。选择「按键推进」，在游戏中点满三次才完成这张卡片。选中轨道上的卡片，还能单独修改这一次的按键次数。
+
+角色栏支持折叠、复制整套技能和跨角色复制单个技能。点「简洁」切换双列显示，悬停查看按键和时长。
+
+![双列技能库与单张卡片的按键次数](docs/images/rotation-compact.png)
 
 同一款游戏可以保存多套排轴。角色与技能共用，每套的动作、时刻和备注独立。点「＋ 新建」从空轴开始，点「…」复制现有排轴或导入其他人的 JSON。改动自动保存，再打开时恢复上次所选的标签。
 

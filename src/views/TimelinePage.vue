@@ -37,26 +37,34 @@
         <button class="btn" :class="{ active:rotations.locked }" @click="lock">
           {{ rotations.locked ? '解除穿透' : '锁定穿透' }}
         </button>
-        <select class="speed" aria-label="悬浮窗布局" :value="rotations.mode" @change="settings({ mode:$event.target.value })">
-          <option value="single">窄幅滚动</option>
-          <option value="compact">标准滚动</option>
-          <option value="detail">详细滚动</option>
-        </select>
-        <label>底色 <input type="range" min="30" max="100" step="5" :value="rotations.opacity"
+        <SelectBox class="layout-picker" aria-label="悬浮窗布局" :model-value="rotations.mode"
+          :options="layoutOptions" @update:model-value="settings({mode:$event})" />
+        <label>底色 <input type="range" min="30" max="100" step="5" :value="rotations.opacity" :style="{'--fill':(rotations.opacity-30)/70*100+'%'}"
           @input="settings({ opacity: +$event.target.value })" /> {{ rotations.opacity }}%</label>
-        <label>每秒 <input type="range" min="60" max="200" step="4" :value="rotations.scale"
+        <label>每秒 <input type="range" min="60" max="200" step="4" :value="rotations.scale" :style="{'--fill':(rotations.scale-60)/140*100+'%'}"
           @input="settings({ scale: +$event.target.value })" /> {{ rotations.scale }} px</label>
         <label title="拖动时靠近屏幕中线，松手自动对齐。设为 0 关闭吸附。">吸附
           <input type="number" min="0" max="64" step="1" aria-label="吸附距离" :value="rotations.snap" @change="setSnap" /> px
         </label>
       </div>
-      <div class="workspace">
-        <aside class="library" aria-label="角色与技能">
+      <div class="workspace" :class="{ compactLibrary:libraryClosed }">
+        <aside class="library" :class="{ dense:rotations.compactSkills }" aria-label="角色与技能">
           <div class="bar">
-            <h3>角色与技能</h3>
-            <button v-if="doc.actors.length" class="btn small" @click="openActor()">＋ 角色</button>
+            <h3>
+              <button class="text library-toggle" :aria-expanded="!libraryClosed" aria-controls="role-catalog"
+                :title="libraryClosed?'展开角色与技能':'收起角色与技能'" @click="libraryClosed=!libraryClosed">
+                <svg viewBox="0 0 20 20"><path d="M3 3h14v14H3zM8 3v14"/></svg>
+                <span>角色与技能</span>
+              </button>
+            </h3>
+            <template v-if="!libraryClosed && doc.actors.length">
+              <button class="btn small density" aria-label="简洁模式" :aria-pressed="rotations.compactSkills"
+                :title="rotations.compactSkills?'恢复单列显示':'简洁模式 · 双列显示技能'"
+                @click="settings({compactSkills:!rotations.compactSkills})">简洁</button>
+              <button class="btn small" @click="openActor()">＋ 角色</button>
+            </template>
           </div>
-          <div class="catalog">
+          <div v-show="!libraryClosed" id="role-catalog" class="catalog">
             <div v-if="!doc.actors.length" class="lib-empty">
               <button class="btn" @click="openActor()">＋ 添加角色</button>
             </div>
@@ -64,21 +72,30 @@
               aria-label="筛选角色或技能" placeholder="搜索角色或技能" />
             <div v-for="actor in filtered" :key="actor.id" class="actor" :style="{ '--role':actor.color }">
               <div class="actor-head">
+                <button class="text fold" :aria-label="(folded.has(actor.id)?'展开':'收起')+actor.name+'的技能'"
+                  :aria-expanded="!folded.has(actor.id)" :aria-controls="'skills-'+actor.id" @click="toggleActor(actor.id)">
+                  <svg viewBox="0 0 16 16"><path d="m3 6 5 5 5-5"/></svg>
+                </button>
                 <button class="text role" :title="'编辑角色 · '+actor.name" @click="openActor(actor)">
                   <i></i><b>{{ actor.name }}</b>
                   <svg viewBox="0 0 20 20"><path d="M4 13 14 3l3 3L7 16l-4 1ZM12 5l3 3"/></svg>
                 </button>
+                <button class="text copy-actor" :aria-label="'复制角色 · '+actor.name" title="复制角色及全部技能" @click="openActor(null,actor)">
+                  <svg viewBox="0 0 20 20"><path d="M7 7h10v10H7zM4 13H3V3h10v1"/></svg>
+                </button>
                 <button v-if="actor.skills.length" class="text add-skill" @click="openSkill(actor)">＋ 技能</button>
               </div>
-              <div class="skill" v-for="skill in actor.skills" :key="skill.id">
-                <button class="text append" draggable="true" :title="'点击追加到末尾，或拖到 '+actor.name+' 的轨道'"
-                  @dragstart="startSkillDrag($event,skill)" @dragend="draggingSkill=null" @click="append(skill)">
-                  <kbd v-if="skill.key">{{ skill.key }}</kbd>
-                  <b>{{ skill.name }}</b><span>{{ skill.duration }}s</span>
-                </button>
-                <button class="text edit-skill" @click="openSkill(actor,skill)" :aria-label="'编辑技能 '+skill.name" title="编辑技能">•••</button>
+              <div v-show="!folded.has(actor.id)" class="skill-list" :id="'skills-'+actor.id">
+                <div class="skill" v-for="skill in actor.skills" :key="skill.id">
+                  <button class="text append" draggable="true" :title="[skill.name,skill.key,skill.duration+'s','点击追加或拖到'+actor.name+'的轨道'].filter(Boolean).join(' · ')"
+                    @dragstart="startSkillDrag($event,skill)" @dragend="draggingSkill=null" @click="append(skill)">
+                    <kbd v-if="skill.key">{{ skill.key }}</kbd>
+                    <b>{{ skill.name }}</b><span>{{ skill.duration }}s</span>
+                  </button>
+                  <button class="text edit-skill" @click="openSkill(actor,skill)" :aria-label="'编辑技能 '+skill.name" title="编辑或复制技能">•••</button>
+                </div>
+                <button v-if="!actor.skills.length" class="text first-skill" @click="openSkill(actor)">添加第一个技能</button>
               </div>
-              <button v-if="!actor.skills.length" class="text first-skill" @click="openSkill(actor)">添加第一个技能</button>
             </div>
             <p v-if="doc.actors.length && !filtered.length" class="tip">没有匹配的角色或技能</p>
           </div>
@@ -108,17 +125,12 @@
               <div class="timer" aria-label="当前时间和总时长"><b>{{ formatTime(time) }}</b> / {{ formatTime(total) }}</div>
               <button class="btn" :class="{active:clock.loop}" :aria-pressed="clock.loop" @click="transport({loop:!clock.loop})">循环</button>
               <span v-if="byKey" class="step-count">{{ stepNumber }} / {{ stepTimes.length }} 步</span>
-              <select v-else class="speed" aria-label="播放速度" :value="clock.rate" @change="transport({rate:+$event.target.value})">
-                <option v-for="s in rates" :key="s" :value="s">{{ s }}×</option>
-              </select>
-              <select class="speed detect" aria-label="按键检测" :value="clock.input" :disabled="!total"
-                title="按键推进会等当前步骤的技能键全部按对，才进入下一步" @change="changeInput">
-                <option value="off">检测关闭</option>
-                <option value="feedback">仅检测对错</option>
-                <option value="step">按键推进</option>
-              </select>
+              <SelectBox v-else class="rate-picker" aria-label="播放速度" :model-value="clock.rate"
+                :options="rateOptions" @update:model-value="transport({ rate:$event })" />
+              <SelectBox class="detect" aria-label="按键检测" :model-value="clock.input" :disabled="!total"
+                :options="inputOptions" @update:model-value="setInput" />
               <div class="spacer"></div>
-              <label class="zoom">缩放<input v-model.number="unit" type="range" min="18" max="160" step="2" /></label>
+              <label class="zoom">缩放<input v-model.number="unit" type="range" :style="{'--fill':(unit-18)/142*100+'%'}" min="18" max="160" step="2" /></label>
               <button class="text" @click="fit">适应</button>
             </div>
 
@@ -146,6 +158,8 @@
               </div>
               <label>开始 / 秒<input type="number" step=".1" min="0" :value="selected.at" @change="adjust('at',$event)" /></label>
               <label>时长 / 秒<input type="number" step=".1" min=".1" :value="selected.duration" @change="adjust('duration',$event)" /></label>
+              <label v-if="skillBinding(selected.key)" class="count-field">按键次数<input type="number" min="1" max="99" step="1" :value="selected.presses"
+                title="仅修改当前卡片的按键次数" @change="adjust('presses',$event)" /></label>
               <label class="note">提示<input :value="selected.note" maxlength="100" placeholder="悬浮窗备注" @change="adjust('note',$event)" /></label>
               <button class="btn small" @click="repeatStep">复制</button>
               <button class="text danger" @click="removeStep(selected)">移除</button>
@@ -176,22 +190,43 @@
               <input type="color" v-model="dialog.color" aria-label="自定义轨道颜色"/>
             </span>
           </label>
-          <label v-if="dialog.kind==='actor' && doc.actors.length">轨道顺序（本游戏共用）
-            <select class="speed" v-model.number="dialog.order">
-              <option v-for="n in doc.actors.length+(dialog.id?0:1)" :key="n" :value="n-1">第 {{ n }} 行</option>
-            </select>
-          </label>
-          <label v-if="dialog.kind==='actor' && !dialog.id">首个技能（选填）<input v-model.trim="dialog.skill" maxlength="32" placeholder="例如 普攻"/></label>
-          <div class="pair" v-if="dialog.kind==='skill'||dialog.skill">
-            <label>按键提示<input v-model.trim="dialog.key" maxlength="24" placeholder="例如 Shift + E" /></label>
-            <label>默认时长 / 秒<input type="number" min=".1" max="3600" step=".1" v-model.number="dialog.duration" required /></label>
+          <div v-if="dialog.kind==='actor' && doc.actors.length" class="field">轨道顺序（本游戏共用）
+            <SelectBox v-model="dialog.order" aria-label="轨道顺序"
+              :options="Array.from({length:doc.actors.length+(dialog.id?0:1)},(_,i)=>({value:i,label:'第 '+(i+1)+' 行'}))" />
           </div>
-          <p v-if="(dialog.kind==='skill'||dialog.skill) && dialog.key && !skillBinding(dialog.key)">该写法只显示提示。检测支持字母、数字、方向键、功能键、鼠标左右键及组合键。</p>
+          <div v-if="dialog.kind==='actor' && !dialog.id && doc.actors.length" class="field">复制已有角色的技能
+            <SelectBox v-model="dialog.source" aria-label="复制已有角色的技能"
+              :options="[{value:'',label:'不复制'},...doc.actors.map(a=>({value:a.id,label:a.name+' · '+a.skills.length+' 个技能'}))]" />
+          </div>
+          <label v-if="dialog.kind==='actor' && !dialog.id && !dialog.source">首个技能（选填）<input v-model.trim="dialog.skill" maxlength="32" placeholder="例如 普攻"/></label>
+          <div v-if="dialog.kind==='skill' && dialog.mode==='copy'" class="field">复制到
+            <SelectBox class="skill-target" aria-label="复制到角色" :model-value="dialog.actor"
+              :options="doc.actors.map(a=>({value:a.id,label:a.name}))" @update:model-value="setSkillTarget" />
+          </div>
+          <template v-if="dialog.kind==='skill'||(dialog.skill && !dialog.source)">
+            <div class="pair">
+              <label>按键提示<input v-model.trim="dialog.key" maxlength="24" placeholder="如 E、左键×3" @change="splitPresses" /></label>
+              <label class="count-field">按键次数<input type="number" min="1" max="99" step="1" v-model.number="dialog.presses" required /></label>
+              <label class="default-duration">默认时长 / 秒<input type="number" min=".1" max="3600" step=".1" v-model.number="dialog.duration" required /></label>
+            </div>
+            <div class="mouse-buttons" role="group" aria-label="选择鼠标按键">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="1.5" width="12" height="17" rx="6"/><path d="M10 2v6M4 8h12"/></svg>
+              <button v-for="name in mouseButtons" :key="name" type="button" class="btn small"
+                :aria-pressed="dialog.key===name" :title="dialog.key===name?'再点一次，次数加一':'选择鼠标'+name"
+                @click="pickMouse(name)">{{ name }}</button>
+            </div>
+            <div class="press-preview">
+              <span>重复点同一个鼠标键可增加次数</span>
+              <output v-if="dialog.key && skillBinding(dialog.key)">{{ keyLabel(dialog.key,dialog.presses) }}</output>
+            </div>
+            <p v-if="dialog.key && !skillBinding(dialog.key)">该写法只能作为提示。可填单键、组合键，或选择上方的鼠标按键。</p>
+          </template>
           <p v-if="dialog.kind==='skill' && dialog.id">修改默认时长只影响新加入的动作。</p>
         </template>
         <p v-if="message" role="alert" class="danger">{{ message }}</p>
         <footer>
           <button v-if="dialog.id && dialog.mode!=='remove'" class="text danger" type="button" @click="confirmRemoval()">删除</button>
+          <button v-if="dialog.kind==='skill' && dialog.id && dialog.mode!=='remove'" class="btn copy-skill" type="button" @click="copySkill">复制技能</button>
           <div class="spacer"></div>
           <button class="btn" type="button" @click="dismiss">取消</button>
           <button class="btn primary" type="submit">{{ dialog.mode==='remove'?'确认删除':'保存' }}</button>
@@ -211,7 +246,7 @@ import SkillCues from '@/components/rotation/SkillCues.vue'
 import { colors, uid, place, tick, formatTime, example, newPlan, importPlan, exportPlan } from '@/domain/rotation.js'
 import { rotations, rotationReset } from '@/data/rotations.js'
 import { keyFromEvent, pageActions, rates } from '../../electron/rotation-shortcuts.mjs'
-import { skillBinding } from '../../electron/rotation-input.mjs'
+import { keyLabel, skillBinding, skillInput } from '../../electron/rotation-input.mjs'
 import { useRotation } from '@/composables/useRotation.js'
 import { usePageEnter } from '@/composables/usePageEnter.js'
 
@@ -229,6 +264,16 @@ const { games, game, gameId, chooseGame, doc, plan, choosePlan, rows, total, tim
 const showOverlayTools = ref(false)
 watch(floating, open => { if (!open) showOverlayTools.value = false })
 const filter = ref('')
+const libraryClosed = ref(false)
+const mouseButtons = ['左键','右键','中键','侧键1','侧键2']
+const foldedActors = ref(new Set())
+const searchFolds = ref(new Set())
+const folded = computed(() => filter.value.trim() ? searchFolds.value : foldedActors.value)
+watch(filter, () => searchFolds.value.clear())
+function toggleActor(id) {
+  if (folded.value.has(id)) folded.value.delete(id)
+  else folded.value.add(id)
+}
 const filtered = computed(() => {
   const term = filter.value.trim().toLowerCase()
   return doc.value.actors.filter(a => !term || a.name.toLowerCase().includes(term) ||
@@ -241,6 +286,7 @@ const popup = ref(null)
 const draggingSkill = shallowRef(null)
 watch([gameId,rotationReset], () => {
   filter.value = ''
+  libraryClosed.value = false
   draggingSkill.value = null
   closeKeys()
   dismiss()
@@ -263,11 +309,9 @@ function setSnap(event) {
   if (Number.isFinite(value)) settings({snap:Math.min(64,Math.max(0,Math.round(value)))})
   event.target.value = rotations.value.snap
 }
-function changeInput(event) {
-  setInput(event.target.value)
-  event.target.value = clock.value.input
-  event.target.blur()
-}
+const rateOptions = rates.map(value => ({ value, label:value+'×' }))
+const layoutOptions = [{value:'single',label:'窄幅滚动'}, {value:'compact',label:'标准滚动'}, {value:'detail',label:'详细滚动'}]
+const inputOptions = [{value:'off',label:'检测关闭'}, {value:'feedback',label:'仅检测对错'}, {value:'step',label:'按键推进'}]
 function startSkillDrag(event, skill) {
   draggingSkill.value = skill
   event.dataTransfer.effectAllowed = 'copy'
@@ -310,7 +354,7 @@ function show(config) {
   message.value = ''
   dialog.value = config
   nextTick(() => {
-    popup.value.showModal()
+    if (!popup.value.open) popup.value.showModal()
     popup.value.querySelector('input')?.select()
   })
 }
@@ -332,14 +376,48 @@ function dismiss() {
   dialog.value = null
   message.value = ''
 }
-function openActor(actor) {
-  show({ kind:'actor', id:actor?.id, title:actor?'编辑角色':'添加角色', name:actor?.name || '',
+function copyName(name, items) {
+  const base = name.slice(0,24)+' 副本'
+  const names = new Set(items.map(item=>item.name))
+  let result = base
+  let i = 2
+  while (names.has(result)) result = base+' '+i++
+  return result
+}
+function openActor(actor,source) {
+  show({ kind:'actor', id:actor?.id, title:actor?'编辑角色':source?'复制角色':'添加角色',
+    name:source?copyName(source.name,doc.value.actors):actor?.name || '', source:source?.id || '',
     order:actor ? doc.value.actors.indexOf(actor) : doc.value.actors.length,
-    color:actor?.color || colors[doc.value.actors.length%colors.length], skill:'', key:'', duration:1.5 })
+    color:actor?.color || colors[doc.value.actors.length%colors.length], skill:'', key:'', presses:1, duration:1.5 })
 }
 function openSkill(actor, skill) {
   show({ kind:'skill', id:skill?.id, title:actor.name + (skill?' · 编辑技能':' · 添加技能'), actor:actor.id,
-    name:skill?.name || '', key:skill?.key || '', duration:skill?.duration || 1.5 })
+    name:skill?.name || '', ...skillInput(skill?.key || ''), duration:skill?.duration || 1.5 })
+}
+function splitPresses() {
+  const d = dialog.value
+  const input = skillInput(d.key)
+  if (input.key!==d.key) Object.assign(d,input)
+}
+function pickMouse(name) {
+  const d = dialog.value
+  if (d.key===name) d.presses = Math.min(99,(Number(d.presses) || 0)+1)
+  else d.key = name
+}
+function skillCopyName(actorId, name, key) {
+  const skills = doc.value.actors.find(a=>a.id===actorId).skills
+  return skills.some(s=>s.name===name && s.key===key) ? copyName(name,skills) : name
+}
+function copySkill() {
+  splitPresses()
+  const { actor, name, key, presses, duration } = dialog.value
+  const suggested = skillCopyName(actor,name,keyLabel(key,presses))
+  show({ kind:'skill', mode:'copy', title:'复制技能', actor, key, presses, duration, original:name, suggested, name:suggested })
+}
+function setSkillTarget(id) {
+  const d = dialog.value
+  d.actor = id
+  if (d.name === d.suggested) d.name = d.suggested = skillCopyName(id,d.original,keyLabel(d.key,d.presses))
 }
 function planAction(mode) {
   if (mode==='import') return fileInput.value.click()
@@ -352,10 +430,7 @@ function planAction(mode) {
     let i = 1
     do { name = '排轴 '+String(i++).padStart(2,'0') } while (names.has(name))
   } else if (mode==='copy') {
-    const base = name.slice(0,24)+' 副本'
-    name = base
-    let i = 2
-    while (names.has(name)) name = base+' '+i++
+    name = copyName(name,doc.value.plans)
   }
   show({ kind:'plan', id:mode==='rename'?plan.value.id:null, title:titles[mode], mode, name })
 }
@@ -394,7 +469,13 @@ function submit() {
     const name = d.name.trim()
     if (!name) throw new Error('请输入名称')
     const duplicate = list => list.some(item => item.name===name && item.id!==d.id)
-    const skill = () => ({ id:d.id || uid(), name:d.skill || name, key:d.key, duration:tick(d.duration) })
+    if (d.kind==='skill' || (d.skill && !d.source)) {
+      splitPresses()
+      if (d.presses>1 && !skillBinding(d.key)) throw new Error('连按需要可检测的按键，请输入按键或选择鼠标键')
+    }
+    const key = keyLabel(d.key,d.presses)
+    if (key?.length>24) throw new Error('按键提示和次数合计不能超过 24 个字符')
+    const skill = () => ({ id:d.id || uid(), name:d.skill || name, key, duration:tick(d.duration) })
     if (d.kind==='plan') {
       if (duplicate(copy.plans)) throw new Error('排轴名称已存在')
       if (d.id) current.name = name
@@ -407,16 +488,25 @@ function submit() {
     } else if (d.kind==='actor') {
       if (duplicate(copy.actors)) throw new Error('已有同名角色')
       const actor = d.id ? copy.actors.splice(copy.actors.findIndex(a=>a.id===d.id),1)[0]
-        : { id:uid(), skills:d.skill?[skill()]:[] }
+        : { id:uid(), skills:[] }
+      if (d.source) {
+        const source = copy.actors.find(a=>a.id===d.source)
+        actor.skills = source.skills.map(s=>({ ...s, id:uid() }))
+      } else if (!d.id && d.skill) actor.skills.push(skill())
       copy.actors.splice(d.order,0,{...actor,name,color:d.color})
     } else {
       const list = copy.actors.find(a=>a.id===d.actor).skills
-      if (list.some(s=>s.name===name && s.key===d.key && s.id!==d.id)) throw new Error('技能名称和按键重复')
+      if (list.some(s=>s.name===name && s.key===key && s.id!==d.id)) throw new Error('技能名称和按键重复')
       if (d.id) Object.assign(list.find(s=>s.id===d.id),skill())
       else list.push(skill())
     }
   })
-  if (ok) { filter.value = ''; dismiss() }
+  if (ok) {
+    if (d.kind==='skill' && !d.id) foldedActors.value.delete(d.actor)
+    if (d.kind==='actor' && !d.id) libraryClosed.value = false
+    filter.value = ''
+    dismiss()
+  }
 }
 
 async function loadFile(event) {
@@ -457,7 +547,7 @@ const pageCommands = {
 }
 const repeatable = new Set(['earlier','later','shorten','extend','zoomIn','zoomOut'])
 function onKey(e) {
-  if (!visible.value || editing.value || e.isComposing || e.target.closest('input,textarea,select,[contenteditable]')) return
+  if (!visible.value || editing.value || e.isComposing || e.target.closest('input,textarea,select,.sb-wrap,[contenteditable]')) return
   if (byKey.value && playing.value) {
     const key = skillBinding(e.code.replace(/^(Key|Digit|Arrow)/,''))
     if (key && skillKeys.value.has(key.vk)) {
@@ -484,14 +574,31 @@ onUnmounted(()=>window.removeEventListener('keydown',onKey,true))
 <style scoped>
 .timeline-page{--soft:var(--rule-soft,color-mix(in srgb,var(--text-primary) 15%,transparent));--paper:var(--surface-raised,var(--bg-secondary));display:flex;flex-direction:column;position:relative;font-size:13px}
 .timeline-page *{box-sizing:border-box}
+:global(html[data-theme^="endfield"] .timeline-page){
+  --rotation-shape:var(--ef-cut-corner);--rotation-card:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - min(7px,15%)) 100%,0 100%);
+  --rotation-thumb:polygon(0 0,100% 0,100% 70%,70% 100%,0 100%);--rotation-marker:color-mix(in srgb,var(--accent) 64%,var(--text-primary));
+}
+:global(html[data-theme^="p3r"] .timeline-page){
+  --rotation-shape:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%);
+  --rotation-card:polygon(0 0,calc(100% - min(8px,15%)) 0,100% 8px,100% 100%,0 100%);
+  --rotation-thumb:polygon(30% 0,100% 0,70% 100%,0 100%);
+}
+.btn,.colors button,.timeline-page :deep(.key-drawer :is(.save,.cancel,nav button)){clip-path:var(--rotation-shape,none)}
+input:not([type=range]),.timeline-page :deep(.binding input),.timeline-page :deep(.sb-panel){clip-path:var(--rotation-card,none)}
+.timeline-page :deep(.sb-trigger){clip-path:var(--rotation-card,none)}
+.btn.active{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.timeline-page :deep(.sb-wrap){min-width:0}
+.timeline-page :deep(.sb-wrap:has(.sb-trigger.open)){z-index:8}
+.timeline-page :deep(.sb-panel){text-align:left}
+.timeline-page :deep(.sb-panel .sb-option){font-size:13px}
 h3,p{margin:0}
 h3{font-size:15px;letter-spacing:.6px}
 .tools,.bar,.transport,.inspector,.overlay-settings,footer,.actor-head,.colors,.pair,.zoom{display:flex;align-items:center;gap:8px}
-button,select,input{font:inherit;color:inherit}
-button,select,input[type=range],input[type=color]{cursor:pointer}
+button,input{font:inherit;color:inherit}
+button,input[type=range],input[type=color]{cursor:pointer}
 button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
 button:disabled{opacity:.42;cursor:default}
-.btn,.text,.speed{height:32px;padding:0 12px;border:1px solid var(--rule-strong);background:var(--paper);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn,.text{height:32px;padding:0 12px;border:1px solid var(--rule-strong);background:var(--paper);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
 .text{border:0;background:transparent;padding:0 7px}
 .btn:hover:enabled,.text:hover:enabled,.active{background:var(--btn-hover-bg);color:var(--btn-hover-text)}
 .btn.primary{font-weight:700;background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
@@ -500,21 +607,34 @@ button:disabled{opacity:.42;cursor:default}
 .square{width:32px;padding:0}
 .spacer{flex:1}
 svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65}
-input:not([type=range]),.speed{border:1px solid var(--soft);background:var(--paper);color:var(--text-primary);min-width:0;padding:0 8px;height:32px}
-input:focus,.speed:focus{outline:2px solid var(--accent);outline-offset:1px}
-input[type=range]{accent-color:var(--accent);width:85px}
+input:not([type=range]){border:1px solid var(--soft);background:var(--paper);color:var(--text-primary);min-width:0;padding:0 8px;height:32px}
+input:focus{outline:2px solid var(--accent);outline-offset:1px}
+input[type=range]{appearance:none;background:transparent;width:85px;height:24px;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;background:linear-gradient(to right,var(--accent) var(--fill),var(--soft) var(--fill));box-shadow:inset 0 0 0 1px var(--soft)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:16px;margin-top:-5px;background:var(--accent);border:1px solid var(--text-primary);clip-path:var(--rotation-thumb,none)}
 .game-picker{width:clamp(145px,16vw,258px)}
 .workspace{display:grid;grid-template-columns:clamp(228px,21%,310px) minmax(0,1fr);gap:16px;flex:1;padding:var(--page-gutter);min-height:465px}
 .library,.editor{min-width:0;min-height:0;display:flex;flex-direction:column;border:1px solid var(--rule-strong);background:var(--paper)}
 .catalog{flex:1;overflow-y:auto;min-height:0;scrollbar-width:thin}
 .filter{width:calc(100% - 24px);margin:12px}
 .bar,.transport{min-height:52px;flex:none;padding:8px 14px;border-bottom:1px solid var(--soft)}
-.library .bar{justify-content:space-between}
-.actor-head{padding:6px 7px;justify-content:space-between;background:var(--bg-secondary);border-bottom:1px solid var(--soft)}
+.library .bar{gap:4px;padding-inline:6px}
+.library .bar h3{margin-right:auto}
+.library .bar .btn{padding:0 7px}
+.library-toggle{font-weight:700;padding-inline:3px}
+.density[aria-pressed=true],.mouse-buttons button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--rule-strong)}
+.workspace.compactLibrary{grid-template-columns:38px minmax(0,1fr);gap:10px}
+.compactLibrary .library .bar{padding:0;justify-content:center;height:100%;align-items:stretch;border:0}
+.compactLibrary .library-toggle{height:100%;width:36px;flex-direction:column;justify-content:flex-start;padding-top:14px;gap:12px}
+.compactLibrary .library-toggle span{writing-mode:vertical-rl;letter-spacing:3px}
+.actor-head{padding:6px 5px;gap:2px;background:var(--bg-secondary);border-bottom:1px solid var(--soft)}
+.actor-head .fold,.actor-head .copy-actor{padding:0;width:26px;flex:none}
+.fold[aria-expanded=false] svg{transform:rotate(-90deg)}
+.actor-head .copy-actor svg{width:16px}
 .actor-head i{background:var(--role);width:5px;height:17px;flex:none}
 .actor-head svg{opacity:.6;flex:none;width:13px}
 .actor-head b,.append b,.selection>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.actor-head .role{min-width:0;justify-content:flex-start}
+.actor-head .role{min-width:0;flex:1;justify-content:flex-start;padding:0 3px}
 .actor-head .add-skill{font-size:12px;height:26px}
 .skill{display:flex;align-items:center;border-bottom:1px solid var(--soft);margin:0 12px}
 .skill:last-child{border-bottom:0}
@@ -525,6 +645,17 @@ kbd{font:12px var(--font-mono);padding:1px 4px;border:1px solid var(--soft)}
 .append kbd{background:color-mix(in srgb,var(--role) 14%,var(--paper));color:var(--text-primary);max-width:42%;overflow:hidden;text-overflow:ellipsis;flex:none}
 .edit-skill{font-size:10px}
 .first-skill{margin:6px 8px;font-size:12px}
+.dense .actor-head{padding:2px 4px}
+.dense .actor-head button{height:26px}
+.dense .actor-head .role{font-size:13px}
+.dense .skill-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:4px}
+.dense .first-skill{grid-column:1/-1;margin:0;height:26px}
+.dense .skill{margin:0;min-width:0;background:color-mix(in srgb,var(--role) 6%,var(--paper));border:1px solid var(--soft);clip-path:var(--rotation-card,none)}
+.dense .append{height:28px;padding:0 0 0 3px;font-size:12px;gap:3px}
+.dense .append kbd{padding:1px 3px;font-size:11px;max-width:60%}
+.dense .append span{display:none}
+.dense .edit-skill{padding:0;flex:none;width:21px;height:28px;font-size:9px}
+.dense .filter{width:calc(100% - 12px);margin:6px;height:28px}
 .tip{padding:12px;line-height:1.6;border-top:1px solid var(--soft);font-size:12px;opacity:.8}
 .plan-bar{height:48px;padding:0 10px 0 0;gap:5px}
 .plan-body{display:flex;flex:1;min-height:0;flex-direction:column;container-type:inline-size}
@@ -532,13 +663,18 @@ kbd{font:12px var(--font-mono);padding:1px 4px;border:1px solid var(--soft)}
 .timer{white-space:nowrap;font:12px var(--font-mono);font-variant-numeric:tabular-nums;padding:0 6px}
 .timer b{font-size:14px}
 .play{min-width:76px}
-.speed{font:13px var(--font-mono)}
+.timeline-page :deep(.sb-trigger){height:32px;font-size:13px}
+.rate-picker{width:85px}
+.layout-picker,.detect{width:116px}
+.field .sb-wrap{min-width:0}
+.timeline-page :deep(.sb-option.active){background:var(--accent);color:var(--accent-ink)}
 .inspector{padding:12px 14px;min-height:82px;align-items:flex-end;border-top:1px solid var(--soft);gap:12px}
 .selection{display:grid;gap:4px;width:clamp(72px,15%,155px);align-self:center;border-left:3px solid var(--role);padding:2px 0 2px 10px}
 .selection span{font-size:12px;opacity:.82}
 .inspector .btn,.bar .btn{height:32px}
-.inspector label,form label{display:grid;gap:5px;font-size:12px}
+.inspector label,form label,form .field{display:grid;gap:5px;font-size:12px}
 .inspector input{width:84px;font-size:14px}
+.inspector .count-field input{width:66px}
 .inspector .note{flex:1;min-width:60px}
 .note input{width:100%}
 .danger{color:var(--warn)}
@@ -551,7 +687,6 @@ form p{font-size:13px;opacity:.78;line-height:1.7}
 .overlay-settings label{display:flex;align-items:center;gap:6px}
 .overlay-settings input[type=number]{width:60px}
 .step-count{font:13px var(--font-mono);white-space:nowrap;padding-inline:5px}
-.detect{font-family:inherit}
 .notice{position:absolute;z-index:9;left:50%;transform:translateX(-50%);bottom:118px;padding:11px 18px;background:var(--text-primary);color:var(--bg-primary);box-shadow:0 3px 16px #0002;pointer-events:none}
 .edit-dialog{margin:auto;width:405px;max-width:94%;background:var(--paper);color:var(--text-primary);border:1px solid var(--rule-strong);padding:0}
 .edit-dialog::backdrop{background:#0a0d1770}
@@ -559,8 +694,16 @@ form{display:grid;gap:16px;padding:22px}
 form input:not([type=range]){width:100%;background:var(--bg-secondary);font-size:14px}
 form h3{overflow-wrap:anywhere}
 .pair label{min-width:0;flex:1}
+.pair .count-field{flex:0 0 72px}
+.pair .default-duration{flex:0 0 100px}
+.mouse-buttons{display:flex;align-items:center;gap:5px;margin-top:-6px}
+.mouse-buttons button{flex:1;padding-inline:4px}
+.mouse-buttons svg{margin-right:4px}
+.press-preview{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:20px;margin-top:-9px;font-size:12px}
+.press-preview span{opacity:.8;flex:none}
+.press-preview output{font:700 13px var(--font-mono);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .colors button{width:28px;height:28px;border:0}
-.colors button[aria-pressed=true]{outline:2px solid currentColor;outline-offset:2px}
+.colors button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--text-primary),inset 0 0 0 4px var(--paper)}
 .colors input[type=color]{width:45px;flex:none}
 footer{border-top:1px solid var(--soft);padding-top:15px}
 @container (max-width:820px){

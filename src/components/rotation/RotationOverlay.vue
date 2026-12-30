@@ -1,5 +1,6 @@
 <template>
-  <section v-if="data" :class="{ locked: data.locked }" :style="{ '--panel-alpha': data.opacity / 100 }"
+  <section v-if="data" :class="{ locked: data.locked }" :data-family="data.theme?.family"
+    :style="{ '--panel-alpha': data.opacity / 100, '--signal':data.theme?.accent }"
     :title="data.name" @mouseleave="menu=false" @keydown.esc="menu=false">
     <RollingCues :data="data" :time="time"/>
     <button v-if="!data.locked" class="handle" :aria-expanded="menu" aria-label="播放控制"
@@ -37,7 +38,7 @@ section{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 26px;
 /* 与 rhizome 桌面歌词相同的 10 × 2 px 取景框，沿整个窗口内沿绘制。 */
 section::after{
   content:'';position:absolute;inset:0;z-index:4;pointer-events:none;
-  --corner:linear-gradient(#b8ff3d 0 0);
+  --corner:linear-gradient(var(--signal,#b8ff3d) 0 0);
   background:
     var(--corner) left top, var(--corner) left top,
     var(--corner) right top, var(--corner) right top,
@@ -47,6 +48,8 @@ section::after{
   background-repeat:no-repeat;
 }
 .locked{grid-template-columns:minmax(0,1fr);-webkit-app-region:no-drag}
+[data-family="endfield"]{--cue-shape:polygon(0 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%)}
+[data-family="p3r"]{--cue-shape:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,0 100%)}
 header{position:absolute;inset:0 26px auto auto;height:40px;display:flex;background:#191e2a;-webkit-app-region:no-drag;z-index:3}
 button{font:inherit;border:0;color:inherit;cursor:pointer;background:transparent;padding:0 9px;-webkit-app-region:no-drag}
 button:hover{background:#394360}

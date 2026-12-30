@@ -25,7 +25,8 @@ function read() {
   const opacity = Number.isFinite(data.opacity) ? Math.min(100,Math.max(30,data.opacity)) : 85
   const scale = Number.isFinite(data.scale) ? Math.min(200,Math.max(60,data.scale)) : 108
   const snap = Number.isFinite(data.snap) ? Math.max(0,Math.min(64,Math.round(data.snap))) : 12
-  return { docs, gameId: data.gameId, opacity, mode, scale, snap, locked: data.locked === true, keys: readShortcuts(data.keys) }
+  return { docs, gameId: data.gameId, opacity, mode, scale, snap, locked: data.locked === true,
+    compactSkills:data.compactSkills===true, keys: readShortcuts(data.keys) }
 }
 
 export const rotations = shallowRef(read())

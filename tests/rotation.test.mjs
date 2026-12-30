@@ -190,6 +190,78 @@ test('未绑定的提示文本跳过检测，循环不继承上一轮命中状�
   assert.deepEqual(result.at(-1),{})
 })
 
+test('鼠标含侧键、组合键和连按写法，非按键的文本继续只作提示', () => {
+  for (const [vk,names] of [[1,['左键','LMB','Mouse1']],[2,['右键','RMB','Mouse2']],
+    [4,['中键','鼠标中键','MMB']],[5,['侧键1','鼠标侧键1','XButton1','Mouse4']],
+    [6,['侧键2','鼠标侧键2','XButton2','Mouse5']]]) {
+    for (const name of names) assert.deepEqual(skillBinding(name),{vk,mask:0})
+  }
+  assert.deepEqual(skillBinding('Shift + 侧键2 × 3'),{vk:6,mask:4,presses:3})
+  for (const key of ['Ax3','A*3','A 3次','A3下']) assert.deepEqual(skillBinding(key),{vk:65,mask:0,presses:3})
+  for (const key of ['左键×0','Q×100','左键×1.5','长按 Q×3','连点3下']) assert.equal(skillBinding(key),null)
+})
+
+test('左键三次独立按下才推进，忽略控件点击，按错与暂停都不丢进度', () => {
+  const rows = [{id:'a',key:'左键',presses:3,at:0,end:1},{id:'b',key:'Q',at:1,end:2}]
+  const state={rows,total:2,clock:{at:0,input:'step',playing:true}}
+  let result = {}, ui = true
+  const down = new Set()
+  const start=progress=>createSkillCheck({...state,progress},[],v=>down.has(v),r=>{result=r},()=>ui)
+  let poll = start()
+  function press(vk) { down.clear(); poll(0); down.add(vk); poll(0); poll(0) }
+  press(1)
+  ui=false
+  poll(0)
+  assert.deepEqual(result,{})
+  press(1)
+  assert.deepEqual(result.a,{hits:1,miss:false})
+  press(81)
+  assert.deepEqual(result.a,{hits:1,miss:true})
+  poll=start({a:1})
+  press(1)
+  assert.equal(result.a.hits,2)
+  assert.equal(advanceStep(rows,state.clock,result,2),null)
+  press(1)
+  assert.deepEqual(advanceStep(rows,state.clock,result,2),{at:1,playing:true})
+})
+
+test('计时模式下同刻同键分开累计，换轮和过期时清空计数', () => {
+  const rows = [{id:'a',at:0,end:.9,key:'Shift+侧键1×2',order:1},{id:'b',at:0,end:1,key:'Shift+侧键1×2',order:2}]
+  let result = {}, held=false
+  const poll=createSkillCheck({rows,clock:{at:0,stamp:0,rate:1,loop:true},total:1},[],
+    vk=>vk===16 || (held && vk===5),r=>{result=r})
+  function tap(t) { held=true; poll(t); held=false; poll(t+20) }
+  tap(30)
+  assert.deepEqual(result,{a:{hits:1,miss:false}})
+  tap(150)
+  tap(330)
+  assert.deepEqual(result,{a:true,b:{hits:1,miss:false}})
+  poll(950)
+  assert.deepEqual(result,{b:{hits:1,miss:false}})
+  poll(1000)
+  assert.deepEqual(result,{})
+})
+
+test('技能次数跟随默认值，单张卡片可独立修改、复制和导入', () => {
+  const doc=example('A'), plan=doc.plans[0], skill=doc.actors[0].skills[0]
+  skill.key='左键×3'
+  const row=resolveSteps(doc,plan)[0]
+  assert.equal(row.key,'左键')
+  assert.equal(row.presses,3)
+  place(doc,plan,{...row,duration:1.1})
+  assert.equal(plan.steps[0].presses,undefined)
+  place(doc,plan,{...row,presses:1})
+  skill.key='左键×4'
+  const raw=exportPlan(doc,plan)
+  const copy=importPlan(newWorkspace('B'),raw)
+  const presses=resolveSteps(copy,copy.plans.at(-1)).filter(s=>s.key==='左键').map(s=>s.presses)
+  assert.deepEqual(presses,[1,4])
+  for (const value of [0,-1,1.2,100,'3',null]) {
+    assert.throws(()=>place(doc,plan,{...row,presses:value}),/次数/)
+    assert.throws(()=>importPlan(doc,{...raw,steps:[{...raw.steps[0],presses:value}]}),/次数/)
+  }
+})
+
 test('角色独立轨道、精确到十分之一秒，同轨冲突不修改原动作', () => {
   const doc = example('any')
   const plan = doc.plans[0]

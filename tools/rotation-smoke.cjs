@@ -75,6 +75,15 @@ async function main() {
   await shot(win,'empty')
   await click('.timeline-page .intro button')
   assert.equal(await count(),8)
+  // 旧安装包也可能使用同一个版本号，检查实际渲染的排轴控件。
+  for (const selector of ['.library-toggle', '.library .density', '.actor-head .fold', '.copy-actor', '.rate-picker .sb-trigger']) {
+    assert(await run("!!document.querySelector('.timeline-page "+selector+"')?.offsetWidth"), '排轴器缺少控件 '+selector)
+  }
+  const actorHeight = () => run("document.querySelector('.library .actor').offsetHeight")
+  const fullHeight = await actorHeight()
+  await click('.library .density')
+  assert((await saved()).compactSkills && await actorHeight()<fullHeight)
+  await click('.library .density')
   await click('.timeline-page .block')
   await shot(win,'editor')
   const move = await run("(()=>{const r=document.querySelector('.timeline-page .block').getBoundingClientRect();return {x:Math.round(r.left+12),y:Math.round(r.top+15)}})()")
@@ -148,7 +157,7 @@ async function main() {
   await trigger('F7')
   await trigger('F2')
   await trigger('F6')
-  assert.equal(await run("document.querySelector('[aria-label=播放速度]').value"),'1.25')
+  assert.equal(await run("document.querySelector('.rate-picker .sb-text').textContent"),'1.25×')
   assert.equal(await run("document.querySelector('.timeline-page .transport [aria-pressed]').getAttribute('aria-pressed')"),'true')
   assert.equal(await run("document.querySelector('.timeline-page .play').textContent.trim()"),'暂停')
   assert.match(await run("document.querySelector('.timeline-page .timer b').textContent"),/^00:00\./)
@@ -190,8 +199,8 @@ async function main() {
   const currentX = () => overlay("document.querySelector('.cue.current').getBoundingClientRect().left")
   const origin = await currentX()
   const setInput = async mode => {
-    await run("(()=>{const el=document.querySelector('.timeline-page .detect');el.value='"+mode+"';el.dispatchEvent(new Event('change',{bubbles:true}))})()")
-    await delay(100)
+    await click('.timeline-page .detect .sb-trigger')
+    await click('.timeline-page .detect .sb-option:nth-child('+({off:1,feedback:2,step:3})[mode]+')')
   }
   await setInput('feedback')
   accelerators.get('F9')()
@@ -254,7 +263,8 @@ async function main() {
   await delay(150)
   assert.equal(panel.getBounds().y,centerY(40))
   for (const mode of ['single','detail','compact']) {
-    await run("(()=>{const el=document.querySelector('.overlay-settings select');el.value='"+mode+"';el.dispatchEvent(new Event('change',{bubbles:true}))})()")
+    await click('.layout-picker .sb-trigger')
+    await click('.layout-picker .sb-option:nth-child('+({single:1,compact:2,detail:3})[mode]+')')
     await until(()=>panel.getBounds().width===({single:216,detail:668,compact:416})[mode],'mode '+mode)
     await shot(panel,mode+'-overlay')
   }
@@ -366,11 +376,29 @@ async function main() {
   }
   await editBinding('长按 Q')
   await setInput('step')
-  assert.equal(await run("document.querySelector('.detect').value"),'off')
+  assert.equal(await run("document.querySelector('.detect .sb-text').textContent"),'检测关闭')
   assert.match(await run("document.querySelector('.timeline-page .notice').textContent"),/可检测/)
   await editBinding('F9')
   await setInput('step')
   assert.match(await run("document.querySelector('.timeline-page .notice').textContent"),/快捷键冲突/)
+  await click('.edit-skill')
+  for (let n=0;n<3;n++) await click('.mouse-buttons button')
+  assert.equal(await run("document.querySelector('.press-preview output').textContent"),'左键×3')
+  await click('.edit-dialog button[type=submit]')
+  await setInput('step')
+  await click('.timeline-page .play')
+  for (let n=1;n<=3;n++) {
+    down.add(1)
+    await delay(100)
+    down.clear()
+    await delay(80)
+    if (n<3) assert.equal(await run("document.querySelector('.cues .presses').textContent"),n+'/3')
+  }
+  await until(()=>run("document.querySelector('.timeline-page .play').textContent.trim()==='重播'"),'鼠标按满三次')
+  await click('.timeline-page [aria-label=复位]')
+  await click('.edit-skill')
+  await fill(2,'1')
+  await click('.edit-dialog button[type=submit]')
   const keyOnBlock = code => run("document.querySelector('.timeline-page .block').dispatchEvent(new KeyboardEvent('keydown',{code:'"+code+"',key:'"+(code==='Space'?' ':code)+"',bubbles:true,cancelable:true}))")
   for (const [key,code,vk] of [['Space','Space',32],['Right','ArrowRight',39]]) {
     await editBinding(key)

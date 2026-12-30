@@ -6,6 +6,7 @@ import { advanceStep, lengthOf, newWorkspace, positionAt, resolveSteps, stepAt }
 import { actions, rates } from '../../electron/rotation-shortcuts.mjs'
 import { skillBinding } from '../../electron/rotation-input.mjs'
 import { clockNow, useRotationClock } from './useRotationClock.js'
+import { useGlobalTheme } from './useGlobalTheme.js'
 
 export function useRotation(visible, editing) {
   const games = computed(() => usableGames(gamesRepo.state.value))
@@ -161,7 +162,7 @@ export function useRotation(visible, editing) {
   }
   function setInput(input) {
     if (input!=='off' && !api?.checkRotation) return notify('按键检测需要 Windows 桌面端')
-    if (input==='feedback' && !matchable.value.length) return notify('请先为技能填写按键，例如 E 或 Shift+Q')
+    if (input==='feedback' && !matchable.value.length) return notify('请先为技能填写按键，例如 E、Shift+Q 或 左键×3')
     const issue = input==='step' && stepProblem()
     if (issue) return notify(issue)
     if (input==='feedback' && matchable.value.length!==rows.value.length) notify('部分动作没有可识别的按键，仅显示提示')
@@ -182,7 +183,8 @@ export function useRotation(visible, editing) {
     if (!byKey.value && Object.keys(feedback.value).length) feedback.value = {}
     const state = c.input!=='off' && active && c.playing && steps.length ? {
       completed:Object.keys(feedback.value).filter(id=>feedback.value[id]===true),
-      clock:c, total:total.value, rows:steps.map(({id,key,at,end,order}) => ({id,key,at,end,order})),
+      progress:Object.fromEntries(Object.entries(feedback.value).filter(([,v])=>v?.hits).map(([id,v])=>[id,v.hits])),
+      clock:c, total:total.value, rows:steps.map(({id,key,presses,at,end,order}) => ({id,key,presses,at,end,order})),
     } : null
     let current = true
     cleanup(() => { current = false })
@@ -193,7 +195,14 @@ export function useRotation(visible, editing) {
       notify('按键检测不可用，请确认已在 Windows 桌面端安装依赖')
     }
   })
+  const { themeId, familyId } = useGlobalTheme()
+  const overlayTheme = shallowRef(null)
+  watch(themeId, () => {
+    const css = getComputedStyle(document.documentElement)
+    overlayTheme.value = { family:familyId.value, accent:css.getPropertyValue('--accent').trim() }
+  }, { immediate:true, flush:'post' })
   const snapshot = computed(() => ({
+    theme:overlayTheme.value,
     name: game.value?.name + ' / ' + plan.value.name, rows: rows.value,
     total: total.value, clock: clock.value, opacity: rotations.value.opacity, scale:rotations.value.scale, snap:rotations.value.snap,
     locked: rotations.value.locked, mode: rotations.value.mode, hidden:hidden.value, feedback:feedback.value,

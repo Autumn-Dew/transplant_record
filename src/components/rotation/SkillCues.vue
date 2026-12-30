@@ -12,12 +12,10 @@
       <div v-if="!group.length" class="waiting">{{ index ? '—' : '等待释放' }}</div>
       <div v-else class="actions">
         <div v-for="row in group" :key="row.id" class="cue" :style="{ '--role': row.color }"
-          :title="[row.actor, row.key, row.skill, row.note].filter(Boolean).join(' · ')">
+          :title="[row.actor, keyLabel(row.key,row.presses), row.skill, row.note].filter(Boolean).join(' · ')">
           <div class="identity">
             <strong>{{ row.actor }}</strong>
-            <kbd v-if="row.key" :class="{hit:!index && feedback[row.id]===true,miss:!index && feedback[row.id]===false}">
-              {{ row.key }}<span v-if="!index && feedback[row.id]!=null" role="status" :aria-label="feedback[row.id]?'按键正确':'按键错误'">{{ feedback[row.id]?' ✓':' ×' }}</span>
-            </kbd>
+            <SkillKey v-if="row.key" :row="row" :result="index ? null : feedback[row.id]" />
           </div>
           <small>{{ row.skill }}{{ row.note ? ' · ' + row.note : '' }}</small>
           <i v-if="!index && !byKey" :style="{ transform: 'scaleX(' + ((time-row.at)/row.duration) + ')' }"></i>
@@ -29,6 +27,8 @@
 <script setup>
 import { computed } from 'vue'
 import { cuesAt } from '@/domain/rotation.js'
+import { keyLabel } from '../../../electron/rotation-input.mjs'
+import SkillKey from './SkillKey.vue'
 const props = defineProps({ rows: Array, time: Number, total: Number, loop: Boolean, byKey:Boolean, feedback:{type:Object, default:()=>({})} })
 const cue = computed(() => cuesAt(props.rows, props.time, props.byKey))
 const upcoming = computed(() => {
@@ -39,29 +39,28 @@ const untilNext = computed(() => (upcoming.value[0]?.at || 0) + (cue.value.next.
 const groups = computed(() => [cue.value.current,upcoming.value])
 </script>
 <style scoped>
-.cues{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;box-sizing:border-box;padding:10px 14px;color:#fff;background:rgba(18,22,32,var(--panel-alpha,.98));line-height:1.15;text-align:left;user-select:none;flex:none}
-.label,.waiting{font-size:12px;color:#ced7eb}
+.cues{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;box-sizing:border-box;padding:10px 14px;color:var(--text-primary);background:var(--surface-sunken);border-top:1px solid var(--soft);line-height:1.15;text-align:left;user-select:none;flex:none}
+.label,.waiting{font-size:12px}
 .label{display:flex;justify-content:space-between;margin-bottom:6px}
-.label span{color:white;font-variant-numeric:tabular-nums}
+.label span{font-variant-numeric:tabular-nums}
 .actions{display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
 .multiple .actions{grid-template-columns:repeat(2,minmax(0,1fr));max-height:118px;overflow-y:auto}
 .waiting,.cue{height:56px;display:flex;flex-direction:column;justify-content:center;box-sizing:border-box;padding:5px 11px 6px}
-.waiting{border:1px dashed #ffffff40;align-items:center}
-.cue{position:relative;min-width:0;background:color-mix(in srgb,var(--role) 21%,rgba(27,32,47,.87));border:1px solid #ffffff32;box-shadow:inset 4px 0 var(--role);gap:3px}
-.future .cue{background:rgba(38,44,60,.82)}
+.waiting{border:1px dashed var(--soft);align-items:center}
+.cue{position:relative;min-width:0;background:color-mix(in srgb,var(--role) 14%,var(--paper));border:1px solid var(--soft);box-shadow:inset 4px 0 var(--role);gap:3px;clip-path:var(--rotation-card,none)}
+.future .cue{background:var(--paper)}
 .identity{display:flex;gap:10px;align-items:center;min-width:0;height:25px}
-.cue strong,.cue small,kbd{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cue strong,.cue small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .cue strong{font-size:17px;font-weight:700}
-.cue small{color:#e0e7fb;font-size:12px}
-kbd{max-width:55%;background:#fff;color:#161a25;padding:1px 7px;font:bold 16px Consolas,monospace;flex-shrink:0;box-shadow:0 2px #c1c8d8}
-.future kbd{background:#ffffff0a;color:#fff;border:1px solid #ffffff85;box-shadow:0 1px #ffffff65}
+.cue small{font-size:12px}
+kbd{max-width:55%;background:var(--accent);color:var(--accent-ink);padding:1px 7px;font:bold 16px Consolas,monospace;flex-shrink:0;box-shadow:0 2px var(--soft)}
+.future kbd{background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--rule-strong)}
 .multiple .cue{padding-inline:9px 6px}
 .multiple .identity{gap:5px}
 .multiple .cue strong{font-size:15px}
 .multiple kbd{padding-inline:5px;font-size:14px}
-.cue i{position:absolute;bottom:-1px;height:2px;background:var(--role);width:100%;left:0;transform-origin:left}
-kbd.hit,kbd.miss{display:flex;max-width:65%}
+.cue i{position:absolute;bottom:0;height:3px;background:var(--rotation-marker,var(--accent));width:100%;left:0;transform-origin:left}
+kbd.hit,kbd.miss,kbd.repeated{max-width:70%}
 kbd.hit{background:#81f3bc;color:#033521;box-shadow:0 2px #26b77c}
 kbd.miss{background:#ff9ca4;color:#530914;box-shadow:0 2px #e64250}
-kbd span{margin-left:4px;font-family:"Segoe UI Symbol",sans-serif}
 </style>

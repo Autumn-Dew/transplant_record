@@ -1,3 +1,5 @@
+import { skillInput } from '../../electron/rotation-input.mjs'
+
 // 时间以秒录入，所有编辑都吸附到 0.1 秒，播放时保留连续精度。
 export const colors = ['#5279ed', '#079586', '#c35d30', '#9657d0', '#bd4572', '#547083']
 export const tick = value => Math.round(value * 10) / 10
@@ -33,10 +35,14 @@ export function resolveSteps(doc, plan) {
   const index = new Map()
   for (const [order,actor] of doc.actors.entries()) {
     for (const skill of actor.skills) {
-      index.set(skill.id, { order, actorId: actor.id, actor: actor.name, color: actor.color, skill: skill.name, key: skill.key })
+      index.set(skill.id, { order, actorId: actor.id, actor: actor.name, color: actor.color, skill: skill.name, ...skillInput(skill.key) })
     }
   }
-  return plan.steps.map(step => ({ ...step, ...index.get(step.skillId), end: tick(step.at + step.duration) }))
+  return plan.steps.map(step => {
+    const info = index.get(step.skillId)
+    const presses = Number.isInteger(step.presses) && step.presses>=1 && step.presses<=99 ? step.presses : info.presses
+    return { ...step, ...info, presses, end: tick(step.at + step.duration) }
+  })
 }
 
 export function lengthOf(steps) {
@@ -49,7 +55,12 @@ function checkedStep(step) {
   if (!Number.isFinite(at + duration) || at < 0 || duration < 0.1 || tick(at + duration) > 3600) {
     throw new Error('持续时间至少 0.1 秒，动作需在 0 至 3600 秒内完成')
   }
-  return { id:step.id, skillId:step.skillId, at, duration, note:step.note || '' }
+  const next = { id:step.id, skillId:step.skillId, at, duration, note:step.note || '' }
+  if (step.presses !== undefined) {
+    if (!Number.isInteger(step.presses) || step.presses<1 || step.presses>99) throw new Error('按键次数需为 1 至 99 的整数')
+    next.presses = step.presses
+  }
+  return next
 }
 
 // 同角色的动作不可互相遮挡。其他轨道可以同时释放，供并发效果或多人协作用。
@@ -57,6 +68,9 @@ export function place(doc, plan, step) {
   const actor = doc.actors.find(a => a.skills.some(s => s.id === step.skillId))
   if (!actor) throw new Error('请先选择技能')
   const next = checkedStep(step)
+  // 跟随技能默认值的动作不写覆盖值，拖动卡片也不会切断关联。
+  const skill = actor.skills.find(s=>s.id===step.skillId)
+  if (next.presses===skillInput(skill.key).presses) delete next.presses
   const {at,duration} = next
   const siblings = new Set(actor.skills.map(s => s.id))
   const steps = plan.steps.filter(s => s.id !== step.id)
@@ -200,7 +214,8 @@ export function importPlan(source, raw) {
     if (!skills.has(step.skillId) || !Number.isFinite(step.at) || !Number.isFinite(step.duration)) {
       throw new Error('动作引用的技能或时间无效')
     }
-    return checkedStep({ id:uid(), skillId:skills.get(step.skillId), at:step.at, duration:step.duration, note:label(step.note ?? '',100,true) })
+    return checkedStep({ id:uid(), skillId:skills.get(step.skillId), at:step.at, duration:step.duration,
+      presses:step.presses, note:label(step.note ?? '',100,true) })
   }).sort((a,b)=>a.at-b.at)
   const lastEnd = new Map()
   for (const row of resolveSteps(doc,plan)) {

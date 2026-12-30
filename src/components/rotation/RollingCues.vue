@@ -3,11 +3,11 @@
     <div class="track" v-for="(lane,i) in lanes" :key="i">
       <div v-for="{row,start,end,extra} in lane" :key="row.id+'@'+start" class="cue"
         :class="{current:start<=time && time<end, past:end<=time, future:start>time, short:row.duration*data.scale<pin}"
-        :style="geometry(row,start)" :title="[row.actor,row.key,row.skill,row.note].filter(Boolean).join(' · ')">
+        :style="geometry(row,start)" :title="[row.actor,keyLabel(row.key,row.presses),row.skill,row.note].filter(Boolean).join(' · ')">
         <div class="body">
           <div class="identity">
             <strong>{{ row.actor }}</strong>
-            <kbd v-if="row.key" :class="status(row.id,start,end)">{{ row.key }}<span v-if="status(row.id,start,end)">{{ data.feedback[row.id]?'✓':'×' }}</span></kbd>
+            <SkillKey v-if="row.key" :row="row" :result="start<=time && time<end ? data.feedback[row.id] : null" />
             <b v-if="extra" class="more">+{{ extra }}</b>
             <span v-if="!row.key && !detail" class="skill">{{ row.skill }}</span>
           </div>
@@ -23,6 +23,8 @@
 <script setup>
 import { computed } from 'vue'
 import { rollingAt } from '@/domain/rotation.js'
+import { keyLabel } from '../../../electron/rotation-input.mjs'
+import SkillKey from './SkillKey.vue'
 const props = defineProps({data:Object, time:Number})
 const detail = computed(()=>props.data.mode==='detail')
 const pin = computed(()=>detail.value?124:96)
@@ -35,10 +37,6 @@ const remaining = computed(() => {
   const next = props.data.rows.find(s=>s.at>props.time)
   return next ? (next.at-props.time).toFixed(1)+'s' : ''
 })
-function status(id,start,end) {
-  if (start>props.time || end<=props.time || props.data.feedback[id]==null) return ''
-  return props.data.feedback[id]?'hit':'miss'
-}
 function geometry(row,start) {
   const width = row.duration*props.data.scale
   const x = pin.value+(start-props.time)*props.data.scale
@@ -70,12 +68,15 @@ kbd{box-sizing:border-box;flex:none;max-width:62%;font:bold 15px/20px Consolas,m
 .current kbd{background:#fff;color:#121827}
 .current .hit{background:#81f3bc;color:#063b23}
 .current .miss{background:#ff9ca4;color:#530914}
-kbd span{padding-left:3px;font-family:"Segoe UI Symbol",sans-serif}
+.body:has(kbd.repeated){padding-inline:4px}
+.identity:has(kbd.repeated){gap:3px}
+kbd.repeated{max-width:72%;font-size:12px;padding-inline:3px}
 small{display:block;font-size:12px;margin-top:3px;opacity:.93}
 .more{font:12px Consolas,monospace;color:#fff}
 .future,.past{overflow:hidden}
+.cue:not(.short){clip-path:var(--cue-shape,none)}
 .pin{position:absolute;left:var(--pin);top:0;bottom:0;width:1px;background:#ffffff30;pointer-events:none;z-index:2}
-.pin:before,.pin:after{position:absolute;left:-4px;width:9px;height:6px;background:#fff3ac;content:'';clip-path:polygon(0 0,100% 0,50% 100%);z-index:3}
+.pin:before,.pin:after{position:absolute;left:-4px;width:9px;height:6px;background:var(--signal,#fff3ac);content:'';clip-path:polygon(0 0,100% 0,50% 100%);z-index:3}
 .pin:before{top:0}
 .pin:after{bottom:0;transform:rotate(180deg)}
 .empty,.wait{position:absolute;inset:0 0 0 var(--pin);display:flex;align-items:center;padding-left:12px;font-size:13px;color:#e6eafa;font-variant-numeric:tabular-nums}
