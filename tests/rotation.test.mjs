@@ -1,0 +1,283 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  newWorkspace, example, resolveSteps, lengthOf, place, formatTime,
+  positionAt, cuesAt, rollingAt, stepAt, advanceStep, exportPlan, importPlan,
+} from '../src/domain/rotation.js'
+import { createSkillCheck, skillBinding } from '../electron/rotation-input.mjs'
+import { snapDistance, position, resized } from '../electron/rotation-position.cjs'
+import { actions, pageActions, captureShortcut, defaults, readShortcuts, shortcutProblem } from '../electron/rotation-shortcuts.mjs'
+
+test('保留旧绑定，默认不占用新增全局键，页面按键冲突时让出给原全局键', () => {
+  const keys = readShortcuts({toggle:'Ctrl+Z',visibility:'F8',reset:'',lock:'Ctrl+Alt+L'})
+  assert.equal(keys.toggle,'Ctrl+Z')
+  assert.equal(keys.undo,'')
+  assert.equal(keys.visibility,'F8')
+  assert.equal(keys.reset,'')
+  assert.equal(keys.restart,'')
+  assert.equal(keys.later,'Right')
+  assert.equal(shortcutProblem(keys),'')
+  assert.equal(actions.filter(n=>defaults[n]).length,4)
+  assert.equal(actions.length,14)
+  assert.equal(pageActions.length,15)
+  assert.equal(actions.some(n=>pageActions.includes(n)),false)
+  assert.match(shortcutProblem({...keys,restart:'Ctrl+Y'}),/重做/)
+  assert.deepEqual(readShortcuts(keys),keys)
+})
+
+test('仅排轴页可录入单个常用键，全局组合键支持标点和独立数字小键盘', () => {
+  assert.equal(captureShortcut({code:'KeyJ'},true),'J')
+  assert.equal(captureShortcut({code:'ArrowRight',shiftKey:true},true),'Shift+Right')
+  assert.equal(captureShortcut({code:'Numpad2',ctrlKey:true}),'Ctrl+num2')
+  assert.equal(captureShortcut({code:'NumpadAdd',altKey:true}),'Alt+numadd')
+  assert.equal(captureShortcut({code:'Slash',ctrlKey:true}),'Ctrl+/')
+  assert.equal(captureShortcut({code:'BracketLeft',ctrlKey:true}),'Ctrl+[')
+  assert.throws(()=>captureShortcut({code:'Enter'}))
+  assert.throws(()=>captureShortcut({code:'Tab'},true))
+  assert.throws(()=>captureShortcut({code:'KeyX',metaKey:true},true))
+  assert.equal(shortcutProblem({...defaults,play:'',duplicate:'J',restart:'F6'}),'')
+})
+
+test('按键推进跳过空档，只确认同刻动作，过时、错键、部分命中均不推进', () => {
+  const rows = [
+    {id:'a',at:1,end:3,key:'E',order:0}, {id:'b',at:1,end:2,key:'Q',order:1},
+    {id:'c',at:2,end:2.5,key:'Q',order:2}, {id:'d',at:5,end:6,key:'R',order:0},
+  ]
+  const clock = {input:'step',playing:true,at:1,stamp:100,rate:2,loop:false}
+  assert.equal(positionAt(clock,6,100000),1)
+  assert.equal(stepAt(rows,0),1)
+  assert.equal(stepAt(rows,2.3),2)
+  assert.equal(stepAt(rows,4),5)
+  assert.equal(advanceStep(rows,clock,{a:false,b:true},6),null)
+  assert.equal(advanceStep(rows,clock,{a:true},6),null)
+  assert.deepEqual(advanceStep(rows,clock,{a:true,b:true},6),{at:2,playing:true})
+  assert.deepEqual(advanceStep(rows,{...clock,at:2},{c:true},6),{at:5,playing:true})
+  assert.equal(rollingAt(rows,2,6,false,1,5,true).length,1)
+  assert.deepEqual(advanceStep(rows,{...clock,at:5},{d:true},6),{at:6,playing:false})
+  assert.deepEqual(advanceStep(rows,{...clock,at:5,loop:true},{d:true},6),{at:1,playing:true})
+})
+
+test('按键推进在暂停后保留已确认动作，按住不会重复触发下一步', () => {
+  const rows=[{id:'a',at:0,end:3,key:'E'},{id:'b',at:0,end:1,key:'E'},{id:'c',at:1,end:2,key:'E'}]
+  const state={rows,total:3,clock:{input:'step',playing:true,at:0,stamp:0,rate:1}}
+  const result=[]
+  let pressed=true
+  const poll = createSkillCheck({...state,completed:['a']},[],v=>v===69 && pressed,r=>result.push(r))
+  assert.equal(poll(9000),true)
+  assert.deepEqual(result,[])
+  pressed=false
+  poll(9100)
+  pressed=true
+  poll(9200)
+  assert.deepEqual(result,[{a:true,b:true}])
+  const next = createSkillCheck({...state,clock:{...state.clock,at:1}},[],v=>v===69 && pressed,r=>result.push(r))
+  next(9300)
+  assert.equal(result.length,1)
+  pressed=false
+  next(9500)
+  pressed=true
+  next(9600)
+  assert.deepEqual(result.at(-1),{c:true})
+})
+
+test('屏幕中线独立吸附，副屏负坐标，关闭与边界值，增减行数保持居中', () => {
+  const bounds = {x:-1920,y:-300,width:1920,height:1080}
+  const display = {bounds,workArea:{...bounds,height:1040}}
+  const start = {x:-1180,y:233,width:416,height:40}
+  assert.equal(snapDistance(''),12)
+  assert.equal(snapDistance(null),12)
+  assert.equal(snapDistance(-3),0)
+  assert.equal(snapDistance(72),64)
+  assert.equal(snapDistance('5.6'),6)
+  assert.deepEqual(position(start,bounds,12),{x:-1168,y:233,snapX:true,snapY:false,offsetX:-12,offsetY:13})
+  assert.equal(position(start,bounds,0).x,-1180)
+  const {x,y}=position(start,bounds,13)
+  const centered={...start,x,y}
+  const three = resized(centered,display,668,122)
+  assert.equal(three.y,179)
+  const two = resized(three,display,216,81)
+  assert.equal(two.y,200)
+  assert.deepEqual(resized(two,display,416,40),centered)
+  assert.equal(resized({...start,y:700},display,416,122).y,618)
+})
+
+test('先后错开的角色仍按编辑器轨道顺序显示，预告不增加悬浮窗高度', () => {
+  const rows = [
+    { actorId:'C', order:2, at:0, end:3 },
+    { actorId:'B', order:1, at:1, end:2 },
+    { actorId:'A', order:0, at:1.5, end:4 },
+    { actorId:'C', order:2, at:5, end:6 },
+    { actorId:'B', order:1, at:5, end:6 },
+  ]
+  const now = time => rollingAt(rows,time,6,false,1,6).map(lane=>lane.find(c=>c.start<=time && c.end>time)?.row.actorId)
+  assert.deepEqual(now(0),['C'])
+  assert.deepEqual(now(1),['B','C'])
+  assert.deepEqual(now(1.5),['A','B','C'])
+  assert.deepEqual(now(2),['A','C'])
+  assert.deepEqual(now(3),['A'])
+  assert.deepEqual(now(4),[undefined])
+  assert.deepEqual(now(5),['B','C'])
+  const preview = rollingAt(rows,4,6,false,1,3)
+  assert.equal(preview.length,1)
+  assert.equal(preview[0].at(-1).extra,1)
+})
+
+test('循环末端滚动预告下一轮，动作间隔和长度按原时长保留', () => {
+  const rows = [{actorId:'A',order:0,at:0,end:.5},{actorId:'A',order:0,at:.8,end:1.5}]
+  const [lane] = rollingAt(rows,1.3,1.5,true,1,1.4)
+  assert.deepEqual(lane.map(c=>[c.start,c.end]),[[0,.5],[.8,1.5],[1.5,2],[2.3,3]])
+  assert.deepEqual(rollingAt([],0,0,true,1,3),[[]])
+})
+
+test('组合键录入、清除、恢复、冲突校验，普通单键不能注册为系统快捷键', () => {
+  assert.equal(captureShortcut({code:'KeyG',ctrlKey:true,shiftKey:true}),'Ctrl+Shift+G')
+  assert.equal(captureShortcut({code:'F9'}),'F9')
+  assert.throws(()=>captureShortcut({code:'KeyE'}))
+  assert.equal(captureShortcut({code:'ShiftLeft',shiftKey:true}),null)
+  assert.equal(readShortcuts({reset:'',toggle:'F99'}).reset,'')
+  assert.equal(readShortcuts({toggle:'F99'}).toggle,defaults.toggle)
+  assert.match(shortcutProblem({...defaults,lock:defaults.reset}),/另一项/)
+  assert.match(shortcutProblem({...defaults,reset:'Alt+P'}),/主窗口/)
+  assert.equal(shortcutProblem(defaults),'')
+})
+
+test('检测只读技能键和修饰键，按错、补按、按住、预按、并发同键与结束', () => {
+  const rows = [
+    {id:'a',at:0,end:1,key:'E'}, {id:'b',at:0,end:1,key:'E'}, {id:'c',at:1,end:2,key:'Shift + Q'},
+  ]
+  const down = new Set([69])
+  const calls = new Set()
+  const result = []
+  const tick = createSkillCheck({rows,total:2,clock:{at:0,stamp:0,rate:1,loop:false}},
+    ['Ctrl+Alt+Q'], k=>{calls.add(k);return down.has(k)}, v=>result.push(v))
+  const check = (t,...keys) => { down.clear(); keys.forEach(k=>down.add(k)); return tick(t) }
+  check(1,69)
+  check(100,17,18,81)
+  assert.equal(result.length,0)
+  check(200)
+  check(300,81)
+  assert.deepEqual(result.at(-1),{a:false})
+  check(400,69)
+  check(500,69)
+  assert.deepEqual(result.at(-1),{a:true})
+  check(600)
+  check(700,69)
+  assert.deepEqual(result.at(-1),{a:true,b:true})
+  check(1000,69)
+  assert.deepEqual(result.at(-1),{})
+  check(1200,81)
+  assert.deepEqual(result.at(-1),{c:false})
+  check(1300,16)
+  check(1500,16,81)
+  assert.deepEqual(result.at(-1),{c:true})
+  assert.equal(check(2000),false)
+  assert.deepEqual(result.at(-1),{})
+  assert.deepEqual([...calls].sort(),[16,17,18,69,81])
+})
+
+test('未绑定的提示文本跳过检测，循环不继承上一轮命中状态', () => {
+  assert.equal(skillBinding('长按 E'),null)
+  assert.deepEqual(skillBinding('鼠标左键'),{vk:1,mask:0})
+  assert.deepEqual(skillBinding(' Ctrl + Shift + E '),{vk:69,mask:5})
+  let pressed = false
+  const result = []
+  const tick = createSkillCheck({rows:[{id:'x',at:0,end:1,key:'Q'}],total:1,
+    clock:{at:0,stamp:0,rate:2,loop:true}},[],v=>pressed && v===81,r=>result.push(r))
+  pressed=true
+  tick(120)
+  assert.deepEqual(result.at(-1),{x:true})
+  tick(500)
+  assert.deepEqual(result.at(-1),{})
+})
+
+test('角色独立轨道、精确到十分之一秒，同轨冲突不修改原动作', () => {
+  const doc = example('any')
+  const plan = doc.plans[0]
+  const first = plan.steps[0]
+  assert.equal(lengthOf(plan.steps), 14)
+  place(doc, plan, { ...first, at: 1.48 })
+  assert.equal(plan.steps.find(s=>s.id===first.id).at, 1.5)
+  const before = structuredClone(plan)
+  assert.throws(()=>place(doc,plan,{ ...first,at:2 }),/重叠/)
+  assert.deepEqual(plan,before)
+  const rows = resolveSteps(doc,plan)
+  assert.equal(cuesAt(rows,1.5).current.length,2)
+  assert.equal(cuesAt(rows,3).current.length,1)
+  assert.equal(cuesAt(rows,0).next.length,2)
+  assert.deepEqual(cuesAt(rows,14),{current:[],next:[]})
+})
+
+test('时长校验、间隔、拖动、并发与播放结束', () => {
+  const doc = example('other')
+  const plan = doc.plans[0]
+  for (const duration of [NaN,Infinity,-1,0,3601]) {
+    assert.throws(()=>place(doc,plan,{ ...plan.steps[0], duration }))
+  }
+  assert.throws(()=>place(doc,plan,{ ...plan.steps[0], skillId:'absent' }))
+  const rows = resolveSteps(doc,plan)
+  assert.equal(cuesAt(rows,7).current.length,2)
+  assert.equal(cuesAt(rows,10.1).next[0].at,10.5)
+  assert.equal(cuesAt(rows,10).current.length,0)
+  assert.equal(formatTime(61.285),'01:01.2')
+})
+
+test('切页和暂停按时间戳计算，循环跨多轮取余', () => {
+  const clock = { stamp: 100, playing:true, at: 1, loop:false, rate:1.5 }
+  assert.equal(positionAt(clock,14,2100),4)
+  assert.equal(positionAt(clock,14,30100),14)
+  assert.equal(positionAt({...clock,loop:true},14,30100),4)
+  assert.equal(positionAt({...clock,playing:false},14,30100),1)
+  assert.equal(positionAt(clock,0,2100),0)
+})
+
+test('导出仅带所用角色和技能，跨游戏导入独立副本，重导不会覆盖', () => {
+  const from = example('A')
+  from.actors.push({id:'other',name:'闲置',skills:[]})
+  const data = exportPlan(from,from.plans[0])
+  assert.equal(data.actors.length,3)
+  const into = newWorkspace('B')
+  const copy = importPlan(into, data)
+  assert.equal(copy.gameId,'B')
+  assert.equal(into.actors.length,0)
+  assert.notEqual(from.actors[0].id,copy.actors[0].id)
+  assert.equal(copy.active,copy.plans[1].id)
+  assert.equal(resolveSteps(copy,copy.plans[1])[0].key,'E')
+  const more = importPlan(copy,data)
+  assert.equal(more.actors.length,3)
+  assert.equal(more.plans.length,3)
+  assert.notEqual(more.plans[1].name,more.plans[2].name)
+})
+
+test('拒绝错误或有冲突的导入文件，不污染当前游戏', () => {
+  const from = example('A')
+  const data = exportPlan(from,from.plans[0])
+  const into = newWorkspace('B')
+  const before = structuredClone(into)
+  assert.throws(()=>importPlan(into,{}))
+  assert.throws(()=>importPlan(into,{ ...data,steps:[{ ...data.steps[0],skillId:'bad' }] }))
+  assert.throws(()=>importPlan(into,{ ...data,steps:[...data.steps, data.steps[0]] }))
+  assert.deepEqual(into,before)
+})
+
+test('游戏改名、归档、备份恢复和游戏删除保护',async () => {
+  const store = new Map()
+  globalThis.localStorage = {
+    getItem:k=>store.get(k) ?? null, setItem:(k,v)=>store.set(k,String(v)), removeItem:k=>store.delete(k),
+    key:i=>[...store.keys()][i], get length(){return store.size},
+  }
+  const {saveWorkspace,workspaceFor} = await import('../src/data/rotations.js')
+  const svc = await import('../src/services/gameService.js')
+  const backup = await import('../src/services/backupService.js')
+  const g = svc.addGame({name:'自定义游戏'})
+  saveWorkspace(example(g.id))
+  svc.updateGame(g.id,{name:'修改名称'})
+  assert.equal(svc.removeGame(g.id).reason,'in-use')
+  svc.archiveGame(g.id)
+  assert.equal(workspaceFor(g.id).actors.length,3)
+  svc.restoreGame(g.id)
+  const snap = backup.exportSnapshot()
+  backup.clearAllData()
+  assert.equal(workspaceFor(g.id),undefined)
+  assert(backup.restoreSnapshot(snap).ok)
+  assert.equal(workspaceFor(g.id).plans[0].steps.length,8)
+})

@@ -4,6 +4,7 @@ const fs = require('fs/promises')
 const fsSync = require('fs')
 const { createJsonPersistence } = require('./persistence.cjs')
 const { recoverDataFromOtherDirs } = require('./recovery.cjs')
+const { attachRotationOverlay } = require('./rotation-overlay.cjs')
 
 const DATA_DIR = path.join(app.getPath('userData'), 'data')
 const RECORDS_FILE = path.join(DATA_DIR, 'boosting-records.json')
@@ -58,6 +59,8 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
     },
   })
+
+  attachRotationOverlay(win, DATA_DIR)
 
   // TR_HEADLESS=1 时不显示窗口（tools/ipc-smoke.cjs 用）
   win.once('ready-to-show', () => { if (process.env.TR_HEADLESS !== '1') win.show() })

@@ -11,6 +11,7 @@
 import { gamesRepo, projectsRepo } from '../data/repos.js'
 import { normalizeGames, normalizeGame } from '../domain/games.js'
 import { newId } from '../domain/completion.js'
+import { workspaceFor } from '../data/rotations.js'
 
 function all() { return gamesRepo.state.value }
 function commit(next) { gamesRepo.replace(normalizeGames(next)); return gamesRepo.state.value }
@@ -36,7 +37,9 @@ function nextOrder(list) {
 export function gameUsage(gameId, gameName) {
   const list = projectsRepo.state.value
   const used = list.filter(p => p.gameKey === gameId || p.game === gameName || p.gameName === gameName)
-  return { count: used.length, projects: used }
+  const doc = workspaceFor(gameId)
+  const hasRotation = !!(doc && (doc.actors.length || doc.plans.length > 1 || doc.plans.some(p => p.steps.length)))
+  return { count: used.length, projects: used, hasRotation }
 }
 
 // ── 游戏 ──
@@ -61,7 +64,7 @@ export function removeGame(id) {
   const game = all().find(g => g.id === id)
   if (!game) return { ok: false, reason: 'not-found' }
   const usage = gameUsage(id, game.name)
-  if (usage.count > 0) return { ok: false, reason: 'in-use', ...usage }
+  if (usage.count > 0 || usage.hasRotation) return { ok: false, reason: 'in-use', ...usage }
   commit(all().filter(g => g.id !== id))
   return { ok: true }
 }

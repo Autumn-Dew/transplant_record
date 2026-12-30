@@ -15,6 +15,12 @@ export default defineConfig({
     open: false,
   },
   build: {
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        overlay: path.resolve(__dirname, 'rotation-overlay.html'),
+      },
+    },
     outDir: "dist",
     assetsDir: "assets",
   },

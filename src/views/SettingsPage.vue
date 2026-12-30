@@ -159,7 +159,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label">备份数据</span>
-              <span class="setting-hint">把全部本地数据导出成一个 JSON 文件（代办 / 记录 / 蓝图 / 价格 / 游戏目录）</span>
+              <span class="setting-hint">导出订单、执行记录、蓝图、价格、游戏、排轴和设置。备份含账号信息，请妥善保管。</span>
             </div>
             <button class="tl-entry-btn" @click="backupAll">备份全部数据</button>
           </div>
@@ -206,36 +206,7 @@
         </header>
 
         <template v-if="drawer === 'guide'">
-          <div class="drawer-body guide-body" tabindex="0" aria-label="使用说明正文">
-            <h4>从接单到交付</h4>
-            <ol class="guide-steps">
-              <li>
-                <strong>设置游戏和报价</strong>
-                <p>在「数据管理 → 游戏与服务」中启用游戏。切到「价格数据」，填写服务项目和价格，点「保存修改」。</p>
-              </li>
-              <li>
-                <strong>新增订单或续费</strong>
-                <p>在「新增记录」填写账号、游戏和服务。单次订单选「未完成（单次）」，长期订单选「托管」并填写天数。老客户续费可从项目详情点「续费」。</p>
-              </li>
-              <li>
-                <strong>完成当天任务</strong>
-                <p>在「代肝代办」查看待办，完成后点「确认完成」。也可在「代肝日报」选择托管项目后确认。两处共用进度，执行记录在「代肝记录」中查看。</p>
-              </li>
-              <li>
-                <strong>发送日报和报价</strong>
-                <p>在「代肝日报」填写完成情况和资源，点「导出图片」。报价可在「价格一览」导出图片或打开「文案」，需要组合回复时用「话术速查」。</p>
-              </li>
-            </ol>
-            <h4>常用操作</h4>
-            <dl class="drawer-facts">
-              <dt>确认操作</dt>
-              <dd>带有连点提示的按钮需连续点击 {{ CONFIRM_TIMES }} 次，停顿 {{ CONFIRM_RESET_MS / 1000 }} 秒后重新计数。</dd>
-              <dt>更换皮肤</dt>
-              <dd>先选游戏，再打开「价格一览 → 皮肤」或「代肝日报 → 外观」，导入对应的 JSON 皮肤包。应用会记住每个游戏选用的皮肤。</dd>
-              <dt>备份与恢复</dt>
-              <dd>在「设置 → 数据」点「备份全部数据」。恢复会覆盖现有数据，请先另存一份当前备份。</dd>
-            </dl>
-          </div>
+          <UserGuide />
           <footer class="drawer-foot">
             <span>托管任务每天 {{ resetTimeValue }} 刷新，可在「使用偏好」中调整。</span>
             <span>v{{ appVersion }}</span>
@@ -312,7 +283,8 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
-import { useConfirmClick, CONFIRM_TIMES, CONFIRM_RESET_MS } from '@/composables/useConfirmClick.js'
+import { useConfirmClick, CONFIRM_TIMES } from '@/composables/useConfirmClick.js'
+import UserGuide from '@/components/UserGuide.vue'
 import { useGlobalTheme } from '@/composables/useGlobalTheme.js'
 import { resetTime as readResetTime, writeResetTime } from '@/utils/date.js'
 import { isSoundEnabled, setSoundEnabled } from '@/utils/sound.js'
@@ -627,18 +599,6 @@ html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 
 .drawer-foot { font-size: 12px; line-height: 1.6; border-top: 1px solid var(--border-color); }
 .drawer-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; padding: 20px 22px; }
 .drawer-body h4 { margin: 22px 0 0; padding-bottom: 9px; border-bottom: 2px solid var(--border-color); }
-.guide-body { user-select: text; }
-.guide-body h4:first-child { margin-top: 0; }
-.guide-steps { list-style: none; margin: 0; padding: 0; counter-reset: guide; }
-.guide-steps li { position: relative; padding: 13px 0 0 40px; counter-increment: guide; }
-.guide-steps li::before {
-  content: counter(guide, decimal-leading-zero); position: absolute; left: 0; top: 13px;
-  padding: 3px 6px; font: 700 12px/1.4 var(--font-mono);
-  background: var(--text-primary); color: var(--surface-raised);
-}
-.guide-steps strong { font-size: 14px; line-height: 1.6; }
-.guide-steps p { margin: 3px 0 0; font-size: 13px; line-height: 1.7; }
-.guide-body .drawer-facts dd { display: block; }
 .drawer-facts {
   display: grid; grid-template-columns: 88px minmax(0,1fr); margin: 0;
   font-size: 13px; line-height: 1.65;

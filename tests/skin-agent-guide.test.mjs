@@ -7,6 +7,18 @@ import { parseSkinPackage, buildSkinExample, SKIN_CSS_VARS } from '../src/data/r
 
 import { buildBatchGuide } from '../src/data/skin-batch-guide.js'
 
+test('两个单套示例和批量指南均要求先询问并确认文件名', () => {
+  const batch = buildBatchGuide()
+  for (const guide of [buildPriceSkinExample(), buildSkinExample(), batch]) {
+    assert.match(guide.__给制作者.第一步, /询问用户.*确认文件名.*不得生成/)
+    assert.deepEqual(guide.__文件命名, batch.__文件命名)
+    assert.match(guide.__文件命名.批量确认, /同一个名称.*分目录/)
+    assert.match(guide.__文件命名.冲突处理, /禁止自行追加.*禁止静默覆盖/)
+    assert.match(guide.__最终检查 || guide.__交付检查[0], /__文件命名/)
+    assert.doesNotMatch(guide.__给制作者.交付, /文件名含主题|按主题和画布命名/)
+  }
+})
+
 test('批量指南覆盖两种协议，保留字段字典且不携带成品视觉代码', () => {
   const batch = buildBatchGuide()
   assert.deepEqual(JSON.parse(readFileSync(new URL('../docs/skin-batch-agent.json', import.meta.url), 'utf8')), batch)
@@ -37,6 +49,40 @@ for (const [kind, build, parse, variables] of [
 ]) {
   const file = new URL('../docs/' + kind + '-skins/endfield-agent.json', import.meta.url)
   const guide = JSON.parse(readFileSync(file, 'utf8'))
+  test(kind + ' 小刻成品可独立导入，装饰、动画与可编辑字段完整保留', () => {
+    const page = kind === 'price' ? '价格一览' : '每日汇报'
+    const pack = JSON.parse(readFileSync(new URL('终末地-小刻-' + page + '.json', file), 'utf8'))
+    assert.deepEqual(Object.keys(pack).sort(), ['background', 'name', 'theme', 'type', 'version'])
+    assert.equal(pack.type, guide.type)
+    assert.equal(pack.version, guide.version)
+    const { ok, skin } = parse(pack)
+    assert.ok(ok)
+    assert.deepEqual(skin.theme, pack.theme)
+    assert.deepEqual(skin.background, pack.background)
+    if (kind === 'price') {
+      for (const { theme } of [guide, pack]) {
+        assert.equal(theme.appearance['text/head'], '')
+        assert.match(theme.css, /--pr-deco-head:\s*'';/)
+        assert.doesNotMatch(theme.css, /价目表|价格表|价目工单|PRICE LIST/i)
+      }
+    }
+    assert.doesNotMatch(pack.theme.css, /url\(/i)
+    const images = [...pack.background.css.matchAll(/url\("data:image\/svg\+xml,([^"]+)"\)/g)]
+    const minimum = guide.__装饰硬指标.最少数量
+    assert.ok(images.length >= minimum.内嵌SVG)
+    const loops = new Set()
+    for (const [, encoded] of images) {
+      const svg = decodeURIComponent(encoded)
+      assert.doesNotMatch(svg, /<script|href=/i)
+      for (const [, name] of svg.matchAll(/@keyframes (\w+)/g)) {
+        assert.match(svg, /prefers-reduced-motion:\s*no-preference/)
+        assert.ok(svg.includes('animation:' + name + ' ') && svg.includes('infinite'))
+        loops.add(name)
+      }
+    }
+    assert.ok(loops.size >= minimum.独立循环动画)
+  })
+
   test(kind + ' 独立规范在样例之前说明取景、遮挡与模板清理', () => {
     const rules = guide.__构图与验收
     assert.ok(Object.keys(guide).indexOf('__构图与验收') < Object.keys(guide).indexOf('theme'))

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>排轴定位辅助线</title>
+  <style>
+    body{margin:0;overflow:hidden;background:transparent;font:12px 'Microsoft YaHei UI',sans-serif;color:#ccd5e6}
+    .axis{position:absolute;filter:drop-shadow(0 0 1px #080910)}
+    .vertical{inset:0 auto 0 50%;width:1px;background:repeating-linear-gradient(#eff5ff 0 9px,transparent 9px 15px)}
+    .horizontal{inset:50% 0 auto;height:1px;background:repeating-linear-gradient(90deg,#eff5ff 0 9px,transparent 9px 15px)}
+    .center{inset:50% auto auto 50%;width:10px;height:10px;translate:-50% -50%;rotate:45deg;border:1px solid #fff;background:#151621}
+    .x .vertical,.y .horizontal,.x.y .center{background:#ffd66b}
+    main{position:absolute;left:50%;top:20px;translate:-50% 0;display:flex;align-items:center;text-align:center;background:#191c26;border:1px solid #b5bbcd;padding:6px 0;box-shadow:0 3px 16px #0005}
+    div{width:110px}
+    div+div,span{border-left:1px solid #ffffff40}
+    b{display:block;font-size:14px;line-height:1.6;color:#fff;font-variant-numeric:tabular-nums}
+    span{color:#ffd66b;width:80px;visibility:hidden}
+    .x span,.y span{visibility:visible}
+  </style>
+</head>
+<body>
+  <i class="axis vertical"></i><i class="axis horizontal"></i><i class="axis center"></i>
+  <main><div>距垂直中线<b id="offsetX"></b></div><div>距水平中线<b id="offsetY"></b></div><span>松手吸附</span></main>
+</body>
+</html>

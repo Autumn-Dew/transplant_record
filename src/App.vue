@@ -69,18 +69,19 @@
       <!-- 右侧内容区：按页面语义使用不同转场语法 -->
       <div class="rc-player-content">
         <Transition :name="pageTransition">
-          <component :is="currentPage" v-if="activeTab !== 'report'" :key="activeTab" />
-          <div v-else key="report-slot" class="rc-report-slot"></div>
+          <component :is="currentPage" v-if="currentPage" :key="activeTab" />
+          <div v-else :key="activeTab" class="rc-report-slot"></div>
         </Transition>
         <!-- 每日汇报常驻渲染（v-show）：切换到其他页面不重建，保留多页内容 -->
         <ReportPage v-show="activeTab === 'report'" />
+        <TimelinePage v-if="timelineMounted" v-show="activeTab === 'timeline'" />
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, provide, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, provide, nextTick, watch, defineAsyncComponent } from 'vue'
 import { readJSON, writeJSON } from '@/data/storage.js'
 import { useGlobalTheme } from '@/composables/useGlobalTheme'
 import { playClick, initHoverSound } from '@/utils/sound'
@@ -109,6 +110,9 @@ function toggleNavigation() {
 }
 
 const activeTab = ref('accounts')
+const TimelinePage = defineAsyncComponent(() => import('@/views/TimelinePage.vue'))
+const timelineMounted = ref(false)
+watch(activeTab, tab => { if (tab === 'timeline') timelineMounted.value = true })
 
 const navItems = [
   {
@@ -145,6 +149,11 @@ const navItems = [
     key: 'report',
     label: '代肝日报',
     iconPath: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2M9 12h6M9 16h4',
+  },
+  {
+    key: 'timeline',
+    label: '排轴器',
+    iconPath: 'M4 5h8v4H4zM12 12h8v4h-8zM4 20h16M9 2v3M9 9v8',
   },
   {
     key: 'admin',
@@ -191,7 +200,7 @@ provide('navigateToAdd', navigateToAdd)
 
 // 通用导航（供 boosting 页面的"返回"按钮使用）
 function navigateTo(tab) {
-  if (tab === 'report' || Object.hasOwn(pageComponents, tab)) activeTab.value = tab
+  if (tab === 'report' || tab === 'timeline' || Object.hasOwn(pageComponents, tab)) activeTab.value = tab
 }
 provide('navigateTo', navigateTo)
 

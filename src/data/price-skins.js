@@ -69,7 +69,7 @@ export const PRICE_SKIN_GUIDE = {
     '',
     '画布底色 = --pr-canvas；画布网格线 = --pr-texture（只有 endfield 骨架画网格）。',
     '装饰文字 = --pr-deco-head（左上眉标）/ --pr-deco-tag（卡片区左下编号）：',
-    '        值是带引号的字符串，改写文案就改这两个变量；整行删掉也能去掉（写成 \'\' 即空）。',
+    "        隐藏装饰文字时写成空字符串 ''，省略变量会回退到内置文案。",
   ],
   vars: {
     '--pr-canvas': '画布底色（导出图片时的底色也取它）',
@@ -96,7 +96,7 @@ export const PRICE_SKIN_GUIDE = {
     '--pr-meta-fg': '店铺信息条的文字色',
     '--pr-meta-edge': '店铺信息条的边框色',
     '--pr-overlay': '背景图蒙版色（加过画布背景图时压在图上那层）',
-    '--pr-deco-head': "画布左上角那行眉标文字；值是带引号的字符串，例如 --pr-deco-head: '// 价目工单 · NO.007';",
+    '--pr-deco-head': "左上角眉标。用 --pr-deco-head: '' 隐藏文字，保留背景图案。",
     '--pr-deco-tag': "卡片区左下角的工单编号；同样是带引号的字符串，例如 --pr-deco-tag: '// 第 007 号';",
   },
   limits: [
@@ -351,7 +351,7 @@ export function priceSkinStyleText(skin) {
 /** 示例本身即可导入。只保留实际用于终末地工单的短规则，方便按图改写。 */
 export function buildPriceSkinExample() {
   const base = BUILTIN_PRICE_SKINS.find(item => item.id === 'endfield')
-  const css = base.theme.css + `
+  const css = base.theme.css.replace(/--pr-deco-(head|tag):[^;]*;/g, "--pr-deco-$1: '';") + `
 /* 常用选择器速查。顶边、卡片、标签、金额与署名。 */
 :scope::before { background: linear-gradient(90deg,var(--pr-accent) 0 33%,var(--pr-lime) 33% 67%,var(--pr-accent-2) 67%); }
 .pr-ef-card, .pr-cat { background: var(--pr-card-bg); }
@@ -390,7 +390,7 @@ export function buildPriceSkinExample() {
     theme: {
       base: 'endfield', label: '终末地 · 价目工单', tone: 'light', css,
       appearance: {
-        'text/head': '// PRICE LIST   /   服务价目表', 'text/tag': '// SERVICE RECORD',
+        'text/head': '', 'text/tag': '',
         'color/lime': '#B8FF3D', 'part/分类名称//font-weight': '800',
         'part/价格数字//font-variant-numeric': 'tabular-nums', 'part/画布/after/letter-spacing': '2px',
       },

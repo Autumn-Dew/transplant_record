@@ -4,7 +4,7 @@
 //
 // 说明：
 //   · 使用**独立 userData 目录**（<tmp>/tr-shots-userdata），绝不触碰用户的真实数据；
-//   · 窗口需要 show: true —— 隐藏窗口的 capturePage 可能返回空白；
+//   · 默认显示窗口。TR_HEADLESS=1 时在后台验证 DOM，不依赖截图做断言；
 //   · 本脚本不加载 electron/main.js（因此 IPC handler 未注册，渲染进程会打印
 //     "No handler registered for ..."，属预期噪音，已在断言中忽略）；
 //   · 断言失败时进程以非 0 退出，可作为回归门禁。
@@ -113,12 +113,15 @@ async function main() {
     if (!ok) failures.push(name + (extra ? ' — ' + JSON.stringify(extra) : ''))
   }
   const win = new BrowserWindow({
-    width: 1440, height: 1000, show: true, backgroundColor: '#101923',
+    width: 1440, height: 1000, show: process.env.TR_HEADLESS !== '1', backgroundColor: '#101923',
     webPreferences: {
+      // 后台检查也需要正常的合成帧，侧栏过渡和外观预览依赖 requestAnimationFrame。
+      offscreen: process.env.TR_HEADLESS === '1',
       preload: path.join(ROOT, 'electron', 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: false,
     },
   })
+  if (process.env.TR_HEADLESS === '1') win.webContents.setBackgroundThrottling(false)
   const errors = []
   win.webContents.on('console-message', (e, level, message, line, source) => {
     const msg = String(message)
@@ -780,6 +783,9 @@ async function main() {
       guide.querySelector('.drawer-foot').textContent.includes(${JSON.stringify('v' + require('../package.json').version)})
   })()`) === true)
   await shot('11a-settings-guide')
+  await clickText('.guide-popup nav button', '排轴编辑')
+  check('说明目录切换到多排轴操作', await js(`document.querySelector('#guide-title')?.textContent === '排轴编辑' &&
+    document.querySelector('#guide-article')?.innerText.includes('多套排轴')`) === true)
   win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
   win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
   await sleep(200)

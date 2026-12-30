@@ -93,12 +93,13 @@
     <div class="modal-mask" v-if="removeTarget" @click.self="removeTarget = null">
       <div class="edit-popup">
         <h4>删除游戏「{{ removeTarget.name }}」</h4>
-        <p class="detail-section" v-if="removeUsage.count">
+        <p class="detail-section" v-if="removeUsage.hasRotation">该游戏已有角色或排轴，归档可以保留这些数据。也可以先在排轴器中移除相关内容。</p>
+        <p class="detail-section" v-else-if="removeUsage.count">
           该游戏已被 {{ removeUsage.count }} 个项目引用，无法删除。可以改为「归档」，历史数据会完整保留。
         </p>
         <p class="detail-section" v-else>该游戏没有任何项目引用，可以安全删除。</p>
         <div class="edit-actions" style="margin-top:16px">
-          <button class="save-btn" v-if="removeUsage.count" @click="archiveTarget">改为归档</button>
+          <button class="save-btn" v-if="removeUsage.count || removeUsage.hasRotation" @click="archiveTarget">改为归档</button>
           <button class="save-btn danger" v-else @click="confirmRemove">确认删除</button>
           <button class="cancel-btn" @click="removeTarget = null">取消</button>
         </div>

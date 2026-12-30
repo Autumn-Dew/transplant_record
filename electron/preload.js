@@ -6,6 +6,22 @@ contextBridge.exposeInMainWorld("electron", {
   maximize: () => ipcRenderer.send("window-maximize"),
   close: () => ipcRenderer.send("window-hide"),
 
+  bindRotationKeys: keys => ipcRenderer.invoke('rotation:shortcuts', keys),
+  checkRotation: state => ipcRenderer.invoke('rotation:check', state),
+  onRotationMatch(fn) {
+    const listener = (_, stamp, results) => fn(stamp, results)
+    ipcRenderer.on('rotation:match', listener)
+    return () => ipcRenderer.removeListener('rotation:match', listener)
+  },
+  openRotation: state => ipcRenderer.invoke('rotation:open', state),
+  updateRotation: state => ipcRenderer.send('rotation:update', state),
+  closeRotation: () => ipcRenderer.send('rotation:close'),
+  onRotationAction(fn) {
+    const listener = (_, action) => fn(action)
+    ipcRenderer.on('rotation:action', listener)
+    return () => ipcRenderer.removeListener('rotation:action', listener)
+  },
+
   // 窗口最大化状态
   onWindowMaximized: (cb) => ipcRenderer.on("window-maximized", (_e, state) => cb(state)),
 

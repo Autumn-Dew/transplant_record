@@ -21,6 +21,7 @@ export const KEYS = {
   SELECT_LIMIT: 'tr-select-limit',
   // ── 重构新增键 ──
   GAMES: 'tr-games',
+  ROTATIONS: 'tr-rotations',
   SCHEMA: 'tr-schema-version',
   SHOP_HIDDEN: 'tr-shop-hidden',
   // 每日汇报背景（独立于应用主题，两者互不覆盖）

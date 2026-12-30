@@ -15,6 +15,7 @@ import {
   projectsRepo, completionsRepo, gamesRepo, blueprintsRepo, blueprintGroupsRepo,
 } from '../data/repos.js'
 import { reloadPrices } from '../composables/usePrices.js'
+import { reloadRotations } from '../data/rotations.js'
 import { reloadTheme } from '../composables/useGlobalTheme.js'
 import { reloadSoundEnabled } from '../utils/sound.js'
 
@@ -65,6 +66,7 @@ function refreshMemory() {
   blueprintsRepo.reload()
   blueprintGroupsRepo.reload()
   reloadPrices()
+  reloadRotations()
   reloadTheme()
   reloadSoundEnabled()
 }
