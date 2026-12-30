@@ -2,9 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   newWorkspace, example, resolveSteps, lengthOf, place, formatTime,
-  positionAt, cuesAt, rollingAt, stepAt, advanceStep, exportPlan, importPlan,
+  positionAt, cuesAt, rollingAt, stepAt, stepFeedback, advanceStep, exportPlan, importPlan,
 } from '../src/domain/rotation.js'
 import { createSkillCheck, skillBinding } from '../electron/rotation-input.mjs'
+import { decodeInput } from '../electron/rotation-raw-input.cjs'
 import { snapDistance, position, resized } from '../electron/rotation-position.cjs'
 import { actions, pageActions, captureShortcut, defaults, readShortcuts, shortcutProblem } from '../electron/rotation-shortcuts.mjs'
 
@@ -55,6 +56,46 @@ test('按键推进跳过空档，只确认同刻动作，过时、错键、部�
   assert.equal(rollingAt(rows,2,6,false,1,5,true).length,1)
   assert.deepEqual(advanceStep(rows,{...clock,at:5},{d:true},6),{at:6,playing:false})
   assert.deepEqual(advanceStep(rows,{...clock,at:5,loop:true},{d:true},6),{at:1,playing:true})
+})
+
+test('按键推进兼容旧版检测器，单次完成信号只累计一次，错键和同刻操作保留进度', () => {
+  const rows = [
+    {id:'a',key:'左键',presses:3,at:0,end:1,order:0},
+    {id:'b',key:'R',presses:2,at:0,end:1,order:1},
+    {id:'c',key:'Q',presses:1,at:1,end:2,order:0},
+  ]
+  const clock = {at:0,input:'step'}
+  let feedback = {}
+  function receive(incoming, rearm) {
+    const update = stepFeedback(rows,clock,feedback,incoming)
+    assert.equal(update.rearm,rearm)
+    feedback = update.results
+    return advanceStep(rows,clock,feedback,2)
+  }
+  assert.equal(receive({a:true},true),null)
+  assert.deepEqual(feedback.a,{hits:1,miss:false})
+  assert.equal(receive({a:false},false),null)
+  assert.deepEqual(feedback.a,{hits:1,miss:true})
+  assert.equal(receive({b:true},true),null)
+  assert.equal(feedback.a.hits,1)
+  assert.equal(receive({a:true},true),null)
+  assert.equal(feedback.a.hits,2)
+  assert.equal(feedback.b.hits,1)
+  assert.equal(receive({a:true},false),null)
+  assert.deepEqual(receive({a:true,b:true},false),{at:1,playing:true})
+})
+
+test('按键推进直接使用新版检测器的累计次数，不重复计数或重启监听', () => {
+  const rows = [{id:'a',key:'左键',presses:3,at:0,end:1}]
+  const clock = {at:0,input:'step',loop:true}
+  let feedback = {}
+  for (const a of [{hits:1,miss:false},{hits:1,miss:true},{hits:2,miss:false},true]) {
+    const update = stepFeedback(rows,clock,feedback,{a})
+    assert.equal(update.rearm,false)
+    assert.deepEqual(update.results,{a})
+    feedback = update.results
+    assert.deepEqual(advanceStep(rows,clock,feedback,1),a===true ? {at:0,playing:true} : null)
+  }
 })
 
 test('按键推进在暂停后保留已确认动作，按住不会重复触发下一步', () => {
@@ -190,6 +231,36 @@ test('未绑定的提示文本跳过检测，循环不继承上一轮命中状�
   assert.deepEqual(result.at(-1),{})
 })
 
+test('后台输入区分按下与松开，只处理配置的按钮、键和修饰键', () => {
+  for (const header of [16,24]) {
+    const packet=Buffer.alloc(header+24)
+    const keys=new Set([1,2,4,5,6,16,81])
+    const events=[]
+    const read=(size=packet.length)=>decodeInput(packet,size,header,keys,(vk,down)=>events.push([vk,down]))
+    for (let i=0;i<10;i++) {
+      packet.writeUInt16LE(1<<i,header+4)
+      read()
+    }
+    assert.deepEqual(events,[1,2,4,5,6].flatMap(k=>[[k,true],[k,false]]))
+    events.length=0
+    packet.writeUInt16LE(0x400,header+4)
+    read()
+    packet.writeUInt32LE(1)
+    packet.writeUInt16LE(69,header+6)
+    read()
+    for (const key of [161,81]) {
+      packet.writeUInt16LE(key,header+6)
+      packet.writeUInt16LE(0,header+2)
+      read(header+5)
+      read(0xffffffff)
+      read()
+      packet.writeUInt16LE(1,header+2)
+      read()
+    }
+    assert.deepEqual(events,[[16,true],[16,false],[81,true],[81,false]])
+  }
+})
+
 test('鼠标含侧键、组合键和连按写法，非按键的文本继续只作提示', () => {
   for (const [vk,names] of [[1,['左键','LMB','Mouse1']],[2,['右键','RMB','Mouse2']],
     [4,['中键','鼠标中键','MMB']],[5,['侧键1','鼠标侧键1','XButton1','Mouse4']],
@@ -223,6 +294,35 @@ test('左键三次独立按下才推进，忽略控件点击，按错与暂停�
   assert.equal(advanceStep(rows,state.clock,result,2),null)
   press(1)
   assert.deepEqual(advanceStep(rows,state.clock,result,2),{at:1,playing:true})
+})
+
+test('连按进度在切换输入源时保留，已按住的键先松开才能再次计数', () => {
+  for (const [key,vk] of [['左键',1],['R',82]]) {
+    const rows=[{id:'a',key,presses:3,at:0,end:1},{id:'b',key:'Q',at:1,end:2}]
+    const clock={at:0,input:'step',playing:true}
+    const updates=[]
+    let held=false
+    const check=createSkillCheck({rows,total:2,clock},[],k=>k===vk && held,r=>updates.push(r))
+    held=true
+    check(10)
+    held=false
+    check(20)
+    held=true
+    check(25,true)
+    check(50)
+    assert.deepEqual(updates,[{a:{hits:1,miss:false}}])
+    held=false
+    check(60)
+    held=true
+    check(70)
+    assert.deepEqual(updates.at(-1),{a:{hits:2,miss:false}})
+    assert.equal(advanceStep(rows,clock,updates.at(-1),2),null)
+    held=false
+    check(80)
+    held=true
+    check(90)
+    assert.deepEqual(advanceStep(rows,clock,updates.at(-1),2),{at:1,playing:true})
+  }
 })
 
 test('计时模式下同刻同键分开累计，换轮和过期时清空计数', () => {

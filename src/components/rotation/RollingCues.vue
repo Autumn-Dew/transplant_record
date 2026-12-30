@@ -25,13 +25,13 @@ import { computed } from 'vue'
 import { rollingAt } from '@/domain/rotation.js'
 import { keyLabel } from '../../../electron/rotation-input.mjs'
 import SkillKey from './SkillKey.vue'
-const props = defineProps({data:Object, time:Number})
+const props = defineProps({data:Object, time:Number, wrapped:Boolean})
 const detail = computed(()=>props.data.mode==='detail')
 const pin = computed(()=>detail.value?124:96)
 const lanes = computed(() => {
   const { rows, total, scale, clock, mode } = props.data
   const width = mode==='detail'?668:mode==='single'?216:416
-  return rollingAt(rows,props.time,total,clock.loop,pin.value/scale,(width-pin.value)/scale,clock.input==='step')
+  return rollingAt(rows,props.time,total,clock.loop,pin.value/scale,(width-pin.value)/scale,clock.input==='step',clock.loopFrom,props.wrapped)
 })
 const remaining = computed(() => {
   const next = props.data.rows.find(s=>s.at>props.time)

@@ -15,10 +15,10 @@
         <svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg>
       </button>
     </div>
-    <button class="new-plan" aria-label="新建排轴" @click="emit('action','new')">
+    <button v-if="!preview" class="new-plan" aria-label="新建排轴" @click="emit('action','new')">
       <svg viewBox="0 0 16 16"><path d="M8 2v12M2 8h12"/></svg>新建
     </button>
-    <button class="more" popovertarget="plan-actions" aria-label="排轴操作" title="排轴操作">
+    <button v-if="!preview" class="more" popovertarget="plan-actions" aria-label="排轴操作" title="排轴操作">
       <svg viewBox="0 0 16 16"><path d="M3 8h.1M8 8h.1M13 8h.1" stroke-linecap="round" stroke-width="2.6"/></svg>
     </button>
     <div ref="menu" id="plan-actions" popover class="actions" role="group" aria-label="排轴操作">
@@ -33,7 +33,7 @@
 
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-const props = defineProps({ plans:Array, active:String, canExport:Boolean })
+const props = defineProps({ plans:Array, active:String, canExport:Boolean, preview:Boolean })
 const emit = defineEmits(['select','action'])
 const strip = ref(null)
 const menu = ref(null)

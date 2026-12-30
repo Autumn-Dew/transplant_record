@@ -2,7 +2,7 @@
   <section v-if="data" :class="{ locked: data.locked }" :data-family="data.theme?.family"
     :style="{ '--panel-alpha': data.opacity / 100, '--signal':data.theme?.accent }"
     :title="data.name" @mouseleave="menu=false" @keydown.esc="menu=false">
-    <RollingCues :data="data" :time="time"/>
+    <RollingCues :data="data" :time="time" :wrapped="wrapped"/>
     <button v-if="!data.locked" class="handle" :aria-expanded="menu" aria-label="播放控制"
       title="展开控制，拖动卡片可对齐屏幕中线" @click="menu=!menu">{{ menu?'×':'⋮' }}</button>
     <header v-if="!data.locked && menu">
@@ -19,7 +19,8 @@ import RollingCues from './RollingCues.vue'
 import { useRotationClock } from '@/composables/useRotationClock.js'
 const data = shallowRef(null)
 const menu = ref(false)
-const time = useRotationClock(() => data.value?.clock || { at:0 }, () => data.value?.total || 0)
+const wrapped = ref(false)
+const time = useRotationClock(() => data.value?.clock || { at:0 }, () => data.value?.total || 0, undefined, wrapped)
 function control(action) {
   menu.value = false
   window.rotation.control(action)

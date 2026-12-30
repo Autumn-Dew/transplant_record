@@ -8,6 +8,7 @@
       </div>
       <div class="tools" v-if="game">
         <button class="btn key-settings" :class="{danger:unavailable.length}" @click="editKeys">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="4" width="18" height="12"/><path d="M4 7h1m2 0h1m2 0h1m2 0h2M4 10h2m2 0h1m2 0h1m2 0h2M6 13h8"/></svg>
           快捷键{{ unavailable.length ? ' · '+unavailable.length+' 项不可用' : '' }}
         </button>
         <input type="file" ref="fileInput" hidden accept=".json,application/json" @change="loadFile" />
@@ -47,8 +48,8 @@
           <input type="number" min="0" max="64" step="1" aria-label="吸附距离" :value="rotations.snap" @change="setSnap" /> px
         </label>
       </div>
-      <div class="workspace" :class="{ compactLibrary:libraryClosed }">
-        <aside class="library" :class="{ dense:rotations.compactSkills }" aria-label="角色与技能">
+      <div class="workspace" :class="{ compactLibrary:libraryClosed, relaying:relay }">
+        <aside v-if="!relay" class="library" :class="{ dense:rotations.compactSkills }" aria-label="角色与技能">
           <div class="bar">
             <h3>
               <button class="text library-toggle" :aria-expanded="!libraryClosed" aria-controls="role-catalog"
@@ -103,35 +104,59 @@
 
         <main class="editor" aria-label="时间轴编辑器">
           <div class="bar plan-bar">
-            <PlanTabs :plans="doc.plans" :active="plan.id" :can-export="!!rows.length"
+            <PlanTabs :plans="doc.plans" :active="shownPlan" :preview="!!relay" :can-export="!!rows.length"
               @select="choosePlan" @action="planAction"/>
             <div class="spacer"></div>
-            <button class="text square" title="撤销" aria-label="撤销" :disabled="!past.length" @click="undo">
+            <button v-if="!relay" class="text square" title="撤销" aria-label="撤销" :disabled="!past.length" @click="undo">
               <svg viewBox="0 0 20 20"><path d="M8 4 3 9l5 5M3 9h9q5 0 5 7"/></svg>
             </button>
-            <button class="text square" title="重做" aria-label="重做" :disabled="!future.length" @click="redo">
+            <button v-if="!relay" class="text square" title="重做" aria-label="重做" :disabled="!future.length" @click="redo">
               <svg viewBox="0 0 20 20"><path d="m12 4 5 5-5 5m5-5H8q-5 0-5 7"/></svg>
             </button>
+            <button class="btn small relay-toggle" :class="{active:relay}" :disabled="!doc.plans.some(p=>p.steps.length)"
+              :title="relay?'编辑接力顺序和次数':'设置排轴接力'" @click="openRelay">
+              <svg viewBox="0 0 20 20"><path d="M3 5h11a5 5 0 0 1 0 10H5m4-4-4 4 4 4"/><circle cx="3" cy="5" r="2"/></svg>
+              {{ relay ? '接力设置' : '接力' }}
+            </button>
+            <button v-if="relay" class="btn small exit-relay" @click="exitRelay">退出接力</button>
           </div>
-          <div id="rotation-editor" role="tabpanel" :aria-labelledby="'plan-'+plan.id" class="plan-body">
+          <div id="rotation-editor" role="tabpanel" :aria-labelledby="'plan-'+shownPlan" class="plan-body">
+            <RelayTrack v-if="relay" :stages="relay.stages" :current="currentLeg"
+              :loop-to="clock.loop ? relay.loopTo ?? 0 : null" @jump="seekStage"/>
             <div v-if="doc.actors.length" class="transport">
-              <button class="btn square" title="复位" aria-label="复位" :disabled="!total" @click="stop">
-                <svg viewBox="0 0 20 20"><path d="M4 3v14M16 4 7 10l9 6z" fill="currentColor"/></svg>
-              </button>
-              <button class="btn primary play" title="播放或暂停" :disabled="!total" @click="toggle">
-                <svg viewBox="0 0 20 20"><path :d="playing?'M5 4h3v12H5zM12 4h3v12h-3z':'M5 3l12 7-12 7z'" fill="currentColor"/></svg>
-                {{ playing ? '暂停' : time>=total && total ? '重播' : '播放' }}
-              </button>
-              <div class="timer" aria-label="当前时间和总时长"><b>{{ formatTime(time) }}</b> / {{ formatTime(total) }}</div>
-              <button class="btn" :class="{active:clock.loop}" :aria-pressed="clock.loop" @click="transport({loop:!clock.loop})">循环</button>
-              <span v-if="byKey" class="step-count">{{ stepNumber }} / {{ stepTimes.length }} 步</span>
-              <SelectBox v-else class="rate-picker" aria-label="播放速度" :model-value="clock.rate"
-                :options="rateOptions" @update:model-value="transport({ rate:$event })" />
-              <SelectBox class="detect" aria-label="按键检测" :model-value="clock.input" :disabled="!total"
-                :options="inputOptions" @update:model-value="setInput" />
-              <div class="spacer"></div>
-              <label class="zoom">缩放<input v-model.number="unit" type="range" :style="{'--fill':(unit-18)/142*100+'%'}" min="18" max="160" step="2" /></label>
-              <button class="text" @click="fit">适应</button>
+              <div class="playback" role="group" aria-label="播放控制">
+                <button class="text square" title="复位" aria-label="复位" :disabled="!total" @click="stop">
+                  <svg viewBox="0 0 20 20"><path d="M4 3v14M16 4 7 10l9 6z" fill="currentColor"/></svg>
+                </button>
+                <button class="btn primary play" title="播放或暂停" :disabled="!total" @click="toggle">
+                  <svg viewBox="0 0 20 20"><path :d="playing?'M5 4h3v12H5zM12 4h3v12h-3z':'M5 3l12 7-12 7z'" fill="currentColor"/></svg>
+                  {{ playing ? '暂停' : time>=total && total ? '重播' : '播放' }}
+                </button>
+                <div class="timer" :aria-label="relay ? '接力时间和首趟时长' : '当前时间和总时长'">
+                  <b>{{ formatTime(time) }}</b><span>/</span>{{ formatTime(total) }}
+                </div>
+              </div>
+              <div class="play-options" role="group" aria-label="循环与按键检测">
+                <button class="btn loop" :class="{active:clock.loop}" :aria-pressed="clock.loop" aria-label="循环"
+                  :title="clock.loop?'关闭循环':'开启循环'" @click="transport({loop:!clock.loop})">
+                  <svg viewBox="0 0 20 20"><path d="M3 9V7a2 2 0 0 1 2-2h11m-3-3 3 3-3 3m4 3v2a2 2 0 0 1-2 2H4m3-3-3 3 3 3"/></svg>
+                  <span>循环</span>
+                </button>
+                <span v-if="byKey" class="step-count">{{ stepNumber }} / {{ stepTimes.length }} 步</span>
+                <SelectBox v-else class="rate-picker" aria-label="播放速度" :model-value="clock.rate"
+                  :options="rateOptions" @update:model-value="transport({ rate:$event })" />
+                <SelectBox class="detect" aria-label="按键检测" :model-value="clock.input" :disabled="!total"
+                  :options="inputOptions" @update:model-value="setInput" />
+              </div>
+              <div class="scale-tools" role="group" aria-label="轨道缩放">
+                <button class="text" aria-label="缩小轨道" title="缩小轨道" :disabled="unit<=18" @click="zoomBy(-6)">−</button>
+                <input aria-label="轨道缩放" :title="'每秒 '+unit+' 像素'" :value="unit" type="range" :style="{'--fill':(unit-18)/142*100+'%'}"
+                  min="18" max="160" step="2" @input="setUnit($event.target.valueAsNumber)"/>
+                <button class="text" aria-label="放大轨道" title="放大轨道" :disabled="unit>=160" @click="zoomBy(6)">＋</button>
+                <button class="text fit" title="适应轨道宽度" aria-label="适应轨道宽度" @click="fit">
+                  <svg viewBox="0 0 20 20"><path d="M2 3v14M18 3v14M5 10h10M8 7l-3 3 3 3m4-6 3 3-3 3"/></svg><span>适应</span>
+                </button>
+              </div>
             </div>
 
             <div v-if="!doc.actors.length" class="intro">
@@ -147,34 +172,38 @@
               </svg>
               <button class="btn" @click="loadExample">载入示例排轴</button>
             </div>
-            <TimelineBoard v-else ref="board" :key="plan.id" :actors="doc.actors" :rows="rows" :unit="unit"
-              :time="time" :total="total" :playing="playing" :by-key="byKey" :selected-id="selectedId" :dragging-skill="draggingSkill"
+            <TimelineBoard v-else ref="board" :key="plan.id" :actors="doc.actors" :rows="currentLeg?.stage.rows ?? rows" :unit="unit"
+              :time="boardTime" :total="boardTotal" :preview="!!relay" :playing="playing" :by-key="byKey" :selected-id="selectedId" :dragging-skill="draggingSkill"
+              @width="boardWidth=$event"
               @actor="openActor" @select="selectedId=$event" @pause="pause"
-              @change="changeStep" @seek="seek" @drop="append"/>
+              @change="changeStep" @seek="seekBoard" @drop="append"/>
             <div class="inspector" v-if="selected && !playing" :key="selected.id">
-              <div class="selection" :style="{ '--role':selected.color }" :title="selected.actor+' · '+selected.skill">
-                <strong>{{ selected.actor }} {{ selected.key }}</strong>
-                <span>{{ selected.skill }}</span>
+              <div class="selection" :style="{ '--role':selected.color }" :title="[selected.actor,selected.skill,keyLabel(selected.key,selected.presses)].filter(Boolean).join(' · ')">
+                <strong>{{ selected.skill }}</strong>
+                <span><span>{{ selected.actor }}</span><kbd v-if="selected.key">{{ keyLabel(selected.key,selected.presses) }}</kbd></span>
               </div>
-              <label>开始 / 秒<input type="number" step=".1" min="0" :value="selected.at" @change="adjust('at',$event)" /></label>
-              <label>时长 / 秒<input type="number" step=".1" min=".1" :value="selected.duration" @change="adjust('duration',$event)" /></label>
+              <label>开始（秒）<input type="number" step=".1" min="0" :value="selected.at" @change="adjust('at',$event)" /></label>
+              <label>时长（秒）<input type="number" step=".1" min=".1" :value="selected.duration" @change="adjust('duration',$event)" /></label>
               <label v-if="skillBinding(selected.key)" class="count-field">按键次数<input type="number" min="1" max="99" step="1" :value="selected.presses"
                 title="仅修改当前卡片的按键次数" @change="adjust('presses',$event)" /></label>
-              <label class="note">提示<input :value="selected.note" maxlength="100" placeholder="悬浮窗备注" @change="adjust('note',$event)" /></label>
-              <button class="btn small" @click="repeatStep">复制</button>
-              <button class="text danger" @click="removeStep(selected)">移除</button>
-              <button class="text square" aria-label="取消选择" title="取消选择" @click="selectedId=''">
-                <svg viewBox="0 0 20 20"><path d="m4 4 12 12M4 16 16 4"/></svg>
-              </button>
+              <label class="note">悬浮窗提示<input :value="selected.note" maxlength="100" placeholder="选填" @change="adjust('note',$event)" /></label>
+              <div class="step-tools">
+                <button class="btn small" @click="repeatStep">复制</button>
+                <button class="text danger" @click="removeStep(selected)">移除</button>
+                <button class="text square" aria-label="取消选择" title="取消选择" @click="selectedId=''">
+                  <svg viewBox="0 0 20 20"><path d="m4 4 12 12M4 16 16 4"/></svg>
+                </button>
+              </div>
             </div>
-            <SkillCues v-if="playing" :rows="rows" :time="time" :total="total" :loop="clock.loop" :feedback="feedback" :by-key="byKey"/>
+            <SkillCues v-if="playing" :rows="rows" :time="time" :total="total" :loop="clock.loop" :loop-from="clock.loopFrom" :feedback="feedback" :by-key="byKey"/>
           </div>
         </main>
       </div>
     </template>
     <RotationShortcuts v-if="editingKeys" :bindings="rotations.keys" :unavailable="unavailable" :rows="rows"
       :message="message" @close="closeKeys" @save="saveKeys" />
-    <div class="notice" role="status" v-if="message && !dialog && !editingKeys">{{ message }}</div>
+    <RotationRelay v-if="editingRelay" :doc="doc" :message="message" @close="closeRelay" @save="saveRelay"/>
+    <div class="notice" role="status" v-if="message && !editing">{{ message }}</div>
     <dialog class="edit-dialog" ref="popup" @cancel.prevent="dismiss" @click.self="dismiss" aria-labelledby="edit-heading">
       <form v-if="dialog" @submit.prevent="submit">
         <h3 id="edit-heading">{{ dialog.title }}</h3>
@@ -240,6 +269,8 @@
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import SelectBox from '@/components/SelectBox.vue'
 import PlanTabs from '@/components/rotation/PlanTabs.vue'
+import RotationRelay from '@/components/rotation/RotationRelay.vue'
+import RelayTrack from '@/components/rotation/RelayTrack.vue'
 import RotationShortcuts from '@/components/rotation/RotationShortcuts.vue'
 import TimelineBoard from '@/components/rotation/TimelineBoard.vue'
 import SkillCues from '@/components/rotation/SkillCues.vue'
@@ -256,11 +287,39 @@ const navigate = inject('navigateTo')
 const visible = computed(() => activeTab.value === 'timeline')
 const dialog = ref(null)
 const editingKeys = ref(false)
-const editing = computed(()=>editingKeys.value || !!dialog.value)
+const editingRelay = ref(false)
+const editing = computed(()=>editingKeys.value || editingRelay.value || !!dialog.value)
 const { games, game, gameId, chooseGame, doc, plan, choosePlan, rows, total, time, clock, playing,
   seek, pause, toggle, stop, transport, selectedId, selected, edit, past, future, undo, redo, notify,
   message, settings, lock, floating, busy, unavailable, toggleOverlay, hidden, toggleVisibility,
-  setInput, byKey, stepNumber, stepTimes, feedback } = useRotation(visible,editing)
+  setInput, byKey, stepNumber, stepTimes, feedback, relay, currentLeg, applyRelay, exitRelay } = useRotation(visible,editing)
+const shownPlan = computed(()=>currentLeg.value?.stage.planId ?? plan.value.id)
+const boardTime = computed(()=>currentLeg.value?.time ?? time.value)
+const boardTotal = computed(()=>currentLeg.value?.stage.duration ?? total.value)
+function openRelay() {
+  pause()
+  message.value = ''
+  editingRelay.value = true
+}
+function closeRelay() {
+  if (!editingRelay.value) return
+  editingRelay.value = false
+  message.value = ''
+}
+function saveRelay(config) {
+  if (applyRelay(config)) closeRelay()
+}
+function seekStage(stage) {
+  seek(tick(stage.at + (byKey.value ? stage.rows[0].at : 0)))
+}
+function seekBoard(at) {
+  const leg = currentLeg.value
+  if (!leg) return seek(at)
+  seek(tick(leg.offset+Math.min(at,leg.stage.duration)))
+}
+watch(()=>currentLeg.value?.offset, ()=>{
+  board.value?.reveal(boardTime.value)
+}, {flush:'post'})
 const showOverlayTools = ref(false)
 watch(floating, open => { if (!open) showOverlayTools.value = false })
 const filter = ref('')
@@ -280,7 +339,13 @@ const filtered = computed(() => {
     a.skills.some(s => s.name.toLowerCase().includes(term)))
 })
 const board = ref(null)
-const unit = ref(66)
+const boardWidth = ref(0)
+const manualUnit = ref(null)
+const unit = computed(()=>{
+  if (manualUnit.value!==null) return manualUnit.value
+  if (!boardWidth.value || !boardTotal.value) return 66
+  return Math.min(160,Math.max(18,Math.floor((boardWidth.value-12)/boardTotal.value/2)*2))
+})
 const fileInput = ref(null)
 const popup = ref(null)
 const draggingSkill = shallowRef(null)
@@ -288,22 +353,23 @@ watch([gameId,rotationReset], () => {
   filter.value = ''
   libraryClosed.value = false
   draggingSkill.value = null
+  closeRelay()
   closeKeys()
   dismiss()
 })
 watch(visible, v => {
-  if (v) nextTick(() => board.value?.reveal(time.value))
+  if (v) nextTick(() => board.value?.reveal(boardTime.value))
   else {
+    closeRelay()
     closeKeys()
     if (!floating.value) pause()
   }
 })
 watch(() => doc.value.actors.length, n => { if (n <= 3) filter.value = '' })
 
-function fit() {
-  const width = board.value?.$el.clientWidth
-  if (width && total.value) unit.value = Math.max(18,Math.min(160,2*Math.floor((width-154)/total.value/2)))
-}
+function fit() { manualUnit.value = null }
+function setUnit(value) { manualUnit.value = Math.min(160,Math.max(18,value)) }
+function zoomBy(delta) { setUnit(unit.value+delta) }
 function setSnap(event) {
   const value = event.target.valueAsNumber
   if (Number.isFinite(value)) settings({snap:Math.min(64,Math.max(0,Math.round(value)))})
@@ -538,8 +604,7 @@ function nudge(field,delta) {
 const pageCommands = {
   play:toggle, undo, redo, redoAlt:redo,
   addActor:()=>openActor(), newPlan:()=>planAction('new'), fit,
-  zoomIn:()=>{unit.value=Math.min(160,unit.value+6)},
-  zoomOut:()=>{unit.value=Math.max(18,unit.value-6)},
+  zoomIn:()=>zoomBy(6), zoomOut:()=>zoomBy(-6),
   earlier:()=>nudge('at',-.1), later:()=>nudge('at',.1),
   shorten:()=>nudge('duration',-.1), extend:()=>nudge('duration',.1),
   duplicate:()=>{if (selected.value) repeatStep()},
@@ -563,6 +628,7 @@ function onKey(e) {
   if (!key || (['Space','Enter'].includes(key) && e.target.closest('button:not(.block)'))) return
   const action = pageActions.find(name=>rotations.value.keys[name]===key)
   if (!action) return
+  if (relay.value && !['play','fit','zoomIn','zoomOut'].includes(action)) return
   e.preventDefault()
   e.stopPropagation()
   if (!e.repeat || repeatable.has(action)) pageCommands[action]()
@@ -593,7 +659,7 @@ input:not([type=range]),.timeline-page :deep(.binding input),.timeline-page :dee
 .timeline-page :deep(.sb-panel .sb-option){font-size:13px}
 h3,p{margin:0}
 h3{font-size:15px;letter-spacing:.6px}
-.tools,.bar,.transport,.inspector,.overlay-settings,footer,.actor-head,.colors,.pair,.zoom{display:flex;align-items:center;gap:8px}
+.tools,.bar,.transport,.playback,.play-options,.scale-tools,.step-tools,.inspector,.overlay-settings,footer,.actor-head,.colors,.pair{display:flex;align-items:center;gap:8px}
 button,input{font:inherit;color:inherit}
 button,input[type=range],input[type=color]{cursor:pointer}
 button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
@@ -613,21 +679,25 @@ input[type=range]{appearance:none;background:transparent;width:85px;height:24px;
 input[type=range]::-webkit-slider-runnable-track{height:6px;background:linear-gradient(to right,var(--accent) var(--fill),var(--soft) var(--fill));box-shadow:inset 0 0 0 1px var(--soft)}
 input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:16px;margin-top:-5px;background:var(--accent);border:1px solid var(--text-primary);clip-path:var(--rotation-thumb,none)}
 .game-picker{width:clamp(145px,16vw,258px)}
-.workspace{display:grid;grid-template-columns:clamp(228px,21%,310px) minmax(0,1fr);gap:16px;flex:1;padding:var(--page-gutter);min-height:465px}
+.workspace{display:grid;grid-template-columns:clamp(244px,21%,304px) minmax(0,1fr);gap:12px;flex:1;padding:clamp(10px,1.1vw,18px) var(--page-gutter);min-height:450px;--bar-height:48px}
 .library,.editor{min-width:0;min-height:0;display:flex;flex-direction:column;border:1px solid var(--rule-strong);background:var(--paper)}
 .catalog{flex:1;overflow-y:auto;min-height:0;scrollbar-width:thin}
-.filter{width:calc(100% - 24px);margin:12px}
-.bar,.transport{min-height:52px;flex:none;padding:8px 14px;border-bottom:1px solid var(--soft)}
-.library .bar{gap:4px;padding-inline:6px}
-.library .bar h3{margin-right:auto}
-.library .bar .btn{padding:0 7px}
-.library-toggle{font-weight:700;padding-inline:3px}
+.filter{width:calc(100% - 20px);margin:10px}
+.bar,.transport{flex:none;border-bottom:1px solid var(--soft)}
+.bar{height:var(--bar-height)}
+.library .bar{gap:5px;padding-inline:9px}
+.library .bar h3{margin-right:auto;min-width:0}
+.library .bar .btn{padding:0 8px}
+.library-toggle{padding-inline:1px;gap:7px}
+.library-toggle span{font-size:14px;font-weight:700}
 .density[aria-pressed=true],.mouse-buttons button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--rule-strong)}
 .workspace.compactLibrary{grid-template-columns:38px minmax(0,1fr);gap:10px}
 .compactLibrary .library .bar{padding:0;justify-content:center;height:100%;align-items:stretch;border:0}
 .compactLibrary .library-toggle{height:100%;width:36px;flex-direction:column;justify-content:flex-start;padding-top:14px;gap:12px}
 .compactLibrary .library-toggle span{writing-mode:vertical-rl;letter-spacing:3px}
-.actor-head{padding:6px 5px;gap:2px;background:var(--bg-secondary);border-bottom:1px solid var(--soft)}
+.actor-head{padding:5px 8px;gap:3px;background:var(--bg-secondary);border-block:1px solid var(--soft)}
+.actor:first-child .actor-head{border-top:0}
+.actor-head .role{font-size:14px}
 .actor-head .fold,.actor-head .copy-actor{padding:0;width:26px;flex:none}
 .fold[aria-expanded=false] svg{transform:rotate(-90deg)}
 .actor-head .copy-actor svg{width:16px}
@@ -636,14 +706,14 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:16px;m
 .actor-head b,.append b,.selection>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .actor-head .role{min-width:0;flex:1;justify-content:flex-start;padding:0 3px}
 .actor-head .add-skill{font-size:12px;height:26px}
-.skill{display:flex;align-items:center;border-bottom:1px solid var(--soft);margin:0 12px}
+.skill{display:flex;align-items:center;border-bottom:1px solid var(--soft);margin:0 10px}
 .skill:last-child{border-bottom:0}
-.append{justify-content:flex-start;padding:0 4px;min-width:0;flex:1;height:40px;cursor:grab}
+.append{justify-content:flex-start;padding:0 6px;min-width:0;flex:1;height:42px;cursor:grab;gap:10px}
 .append b{font-weight:500}
-.append span{margin-left:auto;font:12px var(--font-mono)}
-kbd{font:12px var(--font-mono);padding:1px 4px;border:1px solid var(--soft)}
-.append kbd{background:color-mix(in srgb,var(--role) 14%,var(--paper));color:var(--text-primary);max-width:42%;overflow:hidden;text-overflow:ellipsis;flex:none}
-.edit-skill{font-size:10px}
+.append span{margin-left:auto;font:12px var(--font-mono);opacity:.78}
+kbd{font:600 12px/18px var(--font-mono);padding:1px 4px;border:1px solid var(--soft)}
+.append kbd{background:color-mix(in srgb,var(--role) 12%,var(--paper));border-color:color-mix(in srgb,var(--role) 42%,var(--paper));color:var(--text-primary);max-width:44%;min-width:30px;text-align:center;overflow:hidden;text-overflow:ellipsis;flex:none}
+.edit-skill{font-size:10px;width:30px;padding:0;opacity:.75}
 .first-skill{margin:6px 8px;font-size:12px}
 .dense .actor-head{padding:2px 4px}
 .dense .actor-head button{height:26px}
@@ -652,31 +722,50 @@ kbd{font:12px var(--font-mono);padding:1px 4px;border:1px solid var(--soft)}
 .dense .first-skill{grid-column:1/-1;margin:0;height:26px}
 .dense .skill{margin:0;min-width:0;background:color-mix(in srgb,var(--role) 6%,var(--paper));border:1px solid var(--soft);clip-path:var(--rotation-card,none)}
 .dense .append{height:28px;padding:0 0 0 3px;font-size:12px;gap:3px}
-.dense .append kbd{padding:1px 3px;font-size:11px;max-width:60%}
+.dense .append kbd{padding:0 2px;font-size:11px;max-width:68%;min-width:19px}
 .dense .append span{display:none}
 .dense .edit-skill{padding:0;flex:none;width:21px;height:28px;font-size:9px}
 .dense .filter{width:calc(100% - 12px);margin:6px;height:28px}
 .tip{padding:12px;line-height:1.6;border-top:1px solid var(--soft);font-size:12px;opacity:.8}
-.plan-bar{height:48px;padding:0 10px 0 0;gap:5px}
+.plan-bar{padding-right:10px;gap:4px}
+.workspace.relaying{grid-template-columns:minmax(0,1fr)}
+.plan-bar .btn,.plan-bar .square{flex:none}
+.plan-bar .relay-toggle{margin-left:6px;font-weight:600}
 .plan-body{display:flex;flex:1;min-height:0;flex-direction:column;container-type:inline-size}
-.transport{background:var(--bg-secondary);flex-wrap:wrap}
-.timer{white-space:nowrap;font:12px var(--font-mono);font-variant-numeric:tabular-nums;padding:0 6px}
-.timer b{font-size:14px}
-.play{min-width:76px}
+.transport{background:var(--bg-secondary);padding:9px 12px;gap:14px}
+.playback,.play-options,.scale-tools{flex:none}
+.timer{white-space:nowrap;font:12px var(--font-mono);font-variant-numeric:tabular-nums;padding-inline:4px;display:flex;align-items:baseline;gap:6px}
+.timer span{opacity:.45}
+.timer b{font-size:16px}
+.play{min-width:80px}
+.play-options,.scale-tools{position:relative}
+.play-options{padding-left:14px}
+.play-options:before{content:"";height:21px;width:1px;background:var(--soft);position:absolute;left:0}
+.loop{padding-inline:10px}
+.scale-tools{margin-left:auto;gap:2px}
+.scale-tools .text{height:30px;width:26px;font-weight:600}
+.scale-tools .fit{width:auto;gap:5px;padding-inline:8px;font-size:12px}
+.scale-tools input{width:clamp(64px,8cqw,116px)}
+.rate-picker{width:82px}
+.detect{width:124px}
 .timeline-page :deep(.sb-trigger){height:32px;font-size:13px}
-.rate-picker{width:85px}
-.layout-picker,.detect{width:116px}
+.layout-picker{width:120px}
 .field .sb-wrap{min-width:0}
 .timeline-page :deep(.sb-option.active){background:var(--accent);color:var(--accent-ink)}
-.inspector{padding:12px 14px;min-height:82px;align-items:flex-end;border-top:1px solid var(--soft);gap:12px}
-.selection{display:grid;gap:4px;width:clamp(72px,15%,155px);align-self:center;border-left:3px solid var(--role);padding:2px 0 2px 10px}
-.selection span{font-size:12px;opacity:.82}
+.inspector{padding:12px 14px;align-items:flex-end;border-top:1px solid var(--soft);background:var(--bg-secondary);gap:12px;flex:none}
+.selection{display:grid;align-content:center;gap:6px;width:clamp(118px,16%,185px);align-self:stretch;border-left:3px solid var(--role);padding:2px 0 2px 11px}
+.selection strong{font-size:14px}
+.selection>span{display:flex;align-items:center;gap:5px;font-size:12px}
+.selection>span>span,.selection kbd{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.selection kbd{background:var(--paper);flex:none;max-width:100%;font-size:11px}
 .inspector .btn,.bar .btn{height:32px}
 .inspector label,form label,form .field{display:grid;gap:5px;font-size:12px}
-.inspector input{width:84px;font-size:14px}
-.inspector .count-field input{width:66px}
-.inspector .note{flex:1;min-width:60px}
-.note input{width:100%}
+.inspector label{flex:none;min-width:0;white-space:nowrap}
+.inspector input{width:clamp(74px,9cqw,108px);font:14px var(--font-mono);font-variant-numeric:tabular-nums}
+.inspector .count-field input{width:68px}
+.inspector .note{flex:1;min-width:72px}
+.note input{width:100%;font:inherit;font-size:13px}
+.step-tools{gap:4px}
 .danger{color:var(--warn)}
 .intro,.no-game{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:22px}
 .lib-empty{padding:12px}
@@ -686,7 +775,7 @@ form p{font-size:13px;opacity:.78;line-height:1.7}
 .overlay-settings{gap:16px;padding:8px var(--page-gutter);flex-wrap:wrap;font-size:12px;background:var(--paper);border-bottom:1px solid var(--soft)}
 .overlay-settings label{display:flex;align-items:center;gap:6px}
 .overlay-settings input[type=number]{width:60px}
-.step-count{font:13px var(--font-mono);white-space:nowrap;padding-inline:5px}
+.step-count{font:13px var(--font-mono);white-space:nowrap;min-width:82px;text-align:center}
 .notice{position:absolute;z-index:9;left:50%;transform:translateX(-50%);bottom:118px;padding:11px 18px;background:var(--text-primary);color:var(--bg-primary);box-shadow:0 3px 16px #0002;pointer-events:none}
 .edit-dialog{margin:auto;width:405px;max-width:94%;background:var(--paper);color:var(--text-primary);border:1px solid var(--rule-strong);padding:0}
 .edit-dialog::backdrop{background:#0a0d1770}
@@ -706,16 +795,41 @@ form h3{overflow-wrap:anywhere}
 .colors button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--text-primary),inset 0 0 0 4px var(--paper)}
 .colors input[type=color]{width:45px;flex:none}
 footer{border-top:1px solid var(--soft);padding-top:15px}
-@container (max-width:820px){
-  .transport,.inspector{gap:6px;padding-inline:10px}
-  .zoom input{width:64px}
-  .timer{padding:0 2px}
-  .inspector{flex-wrap:wrap}
+@container (max-width:910px){
+  .transport,.inspector{gap:9px;padding-inline:10px}
+  .play-options,.playback{gap:6px}
+  .play-options{padding-left:10px}
+  .timer{gap:4px;padding:0 2px}
+  .timer b{font-size:15px}
+  .loop{padding-inline:7px}
+  .scale-tools .fit span{display:none}
+  .scale-tools .fit{padding-inline:4px}
+  .selection{width:108px}
+  .step-tools{gap:1px}
+}
+@container (max-width:800px){
+  .play{min-width:72px;padding-inline:9px}
+  .loop{width:34px;padding:0}
+  .loop span{display:none}
+  .rate-picker{width:74px}
+  .detect{width:111px}
+  .scale-tools input{width:60px}
+}
+@container (max-width:735px){
+  .transport,.inspector{gap:6px;padding-inline:7px}
+  .play-options,.playback{gap:4px}
+  .play-options{padding:0}
+  .play-options:before{display:none}
+  .selection{width:94px}
+  .inspector label:not(.note) input{width:67px;padding-inline:6px}
+}
+@container (max-width:670px){
+  .transport,.inspector{flex-wrap:wrap}
+  .step-tools{margin-left:auto}
 }
 @media(max-height:850px){
-  .bar,.transport{min-height:46px}
-  .library .bar,.transport{padding-block:6px}
-  .plan-bar{height:46px}
-  .inspector{min-height:69px;padding-block:8px}
+  .workspace{--bar-height:44px}
+  .transport{padding-block:7px}
+  .inspector{padding-block:8px}
 }
 </style>

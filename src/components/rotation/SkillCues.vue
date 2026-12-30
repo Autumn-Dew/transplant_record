@@ -29,13 +29,14 @@ import { computed } from 'vue'
 import { cuesAt } from '@/domain/rotation.js'
 import { keyLabel } from '../../../electron/rotation-input.mjs'
 import SkillKey from './SkillKey.vue'
-const props = defineProps({ rows: Array, time: Number, total: Number, loop: Boolean, byKey:Boolean, feedback:{type:Object, default:()=>({})} })
+const props = defineProps({ rows: Array, time: Number, total: Number, loop: Boolean, loopFrom:{type:Number,default:0}, byKey:Boolean, feedback:{type:Object, default:()=>({})} })
 const cue = computed(() => cuesAt(props.rows, props.time, props.byKey))
 const upcoming = computed(() => {
   if (cue.value.next.length || !props.loop) return cue.value.next
-  return props.rows.filter(row => row.at === props.rows[0].at)
+  const first = props.rows.find(row=>row.at>=props.loopFrom)
+  return props.rows.filter(row=>row.at===first?.at)
 })
-const untilNext = computed(() => (upcoming.value[0]?.at || 0) + (cue.value.next.length ? 0 : props.total) - props.time)
+const untilNext = computed(() => (upcoming.value[0]?.at || 0) + (cue.value.next.length ? 0 : props.total-props.loopFrom) - props.time)
 const groups = computed(() => [cue.value.current,upcoming.value])
 </script>
 <style scoped>

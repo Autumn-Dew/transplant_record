@@ -9,7 +9,8 @@ console.log('OUTPUT', out)
 app.setPath('userData',out)
 Object.assign(process.env, { TR_LOAD_DIST:'1', TR_HEADLESS:'1', TR_ALLOW_MULTI:'1' })
 app.disableHardwareAcceleration()
-app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+const backgroundTest = process.argv.includes('--background')
+if (!backgroundTest) app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 // 在进程内模拟按下，只验证已绑定的回调和卡片反馈，不占用用户快捷键。
 const accelerators = new Map()
 globalShortcut.register = (key,fn) => {
@@ -31,6 +32,25 @@ const native = require(path.join(root,'electron/rotation-win32.cjs'))
 if (process.platform==='win32') assert.equal(typeof native.readSkillKey(135),'boolean')
 const down = new Set()
 native.readSkillKey = key => down.has(key)
+const raw = require(path.join(root,'electron/rotation-raw-input.cjs'))
+const watchNative = raw.watchSkillKeys
+let replay, failInput
+// 后台测试使用真实 HWND 和设备注册，测试包只送入本窗口的解码器，不生成系统输入。
+raw.watchSkillKeys = (win, keys, change, failed) => {
+  if (!backgroundTest) return null
+  const stop = watchNative(win, keys, () => {}, failed)
+  if (!stop) return null
+  const header = 8 + 2*win.getNativeWindowHandle().length
+  replay = (mouse, code, released=false) => {
+    const packet = Buffer.alloc(header+24)
+    packet.writeUInt32LE(mouse ? 0 : 1)
+    packet.writeUInt16LE(code,header+(mouse?4:6))
+    if (!mouse && released) packet.writeUInt16LE(1,header+2)
+    raw.decodeInput(packet,packet.length,header,keys,change)
+  }
+  failInput = failed
+  return () => { replay=null; stop() }
+}
 require(path.join(root,'electron/main.js'))
 const delay = ms => new Promise(r => setTimeout(r,ms))
 async function until(get, label) {
@@ -50,7 +70,7 @@ app.on('web-contents-created', (_,web) => {
 async function main() {
   await app.whenReady()
   const win = await until(() => BrowserWindow.getAllWindows()[0],'main')
-  win.webContents.setBackgroundThrottling(false)
+  if (!backgroundTest) win.webContents.setBackgroundThrottling(false)
   const run = code => win.webContents.executeJavaScript(code)
   const click = async selector => {
     await run('document.querySelector('+JSON.stringify(selector)+').click();true')
@@ -72,6 +92,80 @@ async function main() {
   const saved = () => run("JSON.parse(localStorage.getItem('tr-rotations'))")
   const count = () => run("document.querySelectorAll('.timeline-page .block').length")
   await nav()
+  if (backgroundTest) {
+    const throttled = win.webContents.getBackgroundThrottling()
+    assert(!win.isFocused() && !win.isVisible())
+    await click('.intro button')
+    await click('.edit-skill')
+    for (let i=0;i<3;i++) await click('.mouse-buttons button')
+    await click('.edit-dialog button[type=submit]')
+    // 第二步 R 仅在这张卡片上要求两次，第一步左键沿用技能默认三次。
+    await click('.board .line:nth-child(3) .block')
+    await run("(()=>{const input=document.querySelector('.inspector .count-field input');input.value='2';input.dispatchEvent(new Event('change',{bubbles:true}))})()")
+    await click('.timeline-page .tools .primary')
+    const panel = await until(()=>BrowserWindow.getAllWindows().find(w=>w!==win),'后台悬浮窗')
+    const key = () => panel.webContents.executeJavaScript("document.querySelector('.cue.current kbd')?.textContent")
+    const expect = label => until(async()=>await key()===label,'等待 '+label)
+    const current = () => run("document.querySelector('.timeline-page .cues kbd')?.textContent")
+    await expect('左键×3')
+    await click('.detect .sb-trigger')
+    await click('.detect .sb-option:nth-child(3)')
+    await click('.timeline-page .play')
+    assert(!win.webContents.getBackgroundThrottling())
+    assert(win.isWindowMessageHooked(0xff) && replay)
+    // 一次按住期间的重复消息与松开后滞后的系统状态不能再计一次。
+    down.add(1)
+    replay(true,1)
+    replay(true,1)
+    await delay(75)
+    assert.equal(await key(),'左键1/3')
+    replay(true,2)
+    await delay(75)
+    down.clear()
+    assert.equal(await key(),'左键1/3')
+    assert.equal(await current(),'左键1/3')
+    await click('.timeline-page .play')
+    assert(!win.isWindowMessageHooked(0xff) && !replay)
+    assert.equal(win.webContents.getBackgroundThrottling(),throttled)
+    await click('.timeline-page .play')
+    await click('[title=设置]')
+    replay(true,1)
+    replay(true,2)
+    await expect('左键2/3')
+    assert.equal(await current(),'左键2/3')
+    replay(true,1)
+    replay(true,2)
+    await expect('R×2')
+    // 同一次实体按键的松开消息已送达，状态轮询在下一拍仍可能读到旧的按下状态。
+    down.add(82)
+    replay(false,82)
+    replay(false,82)
+    replay(false,82,true)
+    await delay(90)
+    down.clear()
+    await delay(65)
+    assert.equal(await key(),'R1/2','一次按下和松开不能跳过两次按键的卡片')
+    assert.equal(await current(),'R1/2')
+    replay(false,82)
+    replay(false,82,true)
+    await expect('Q')
+    down.add(81)
+    failInput()
+    await until(()=>!replay,'事件读取失败时转入轮询')
+    assert.equal(await key(),'Q','切换到轮询时已经按住的键不能推进')
+    down.clear()
+    await delay(60)
+    down.add(81)
+    await expect('F')
+    down.clear()
+    await nav()
+    await click('.timeline-page [aria-label=复位]')
+    assert.equal(win.webContents.getBackgroundThrottling(),throttled)
+    assert(!win.isWindowMessageHooked(0xff))
+    assert.deepEqual(errors,[])
+    console.log('PASS 后台按键推进、连击、暂停与恢复、悬浮窗同步、轮询回退')
+    return
+  }
   await shot(win,'empty')
   await click('.timeline-page .intro button')
   assert.equal(await count(),8)
@@ -86,11 +180,17 @@ async function main() {
   await click('.library .density')
   await click('.timeline-page .block')
   await shot(win,'editor')
+  for (const selector of ['.transport','.inspector','.board']) {
+    assert(await run("(()=>{const el=document.querySelector('.timeline-page "+selector+"');return el.scrollWidth<=el.clientWidth+1})()"),
+      '示例轴默认适应窗口，不能出现横向溢出 '+selector)
+  }
   const move = await run("(()=>{const r=document.querySelector('.timeline-page .block').getBoundingClientRect();return {x:Math.round(r.left+12),y:Math.round(r.top+15)}})()")
   win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...move})
   await delay(100)
   win.webContents.sendInputEvent({type:'mouseMove',x:move.x+26,y:move.y,modifiers:['leftButton']})
   await delay(100)
+  const dragBounds = await run("(()=>{const card=document.querySelector('.timeline-page .block').getBoundingClientRect(),hint=document.querySelector('.drag-layer output').getBoundingClientRect();return {y:card.top,bottom:hint.bottom}})()")
+  assert(Math.abs(dragBounds.y+15-move.y)<2 && dragBounds.bottom<=dragBounds.y,'拖动期间卡片应保持在原轨道，时间提示应在卡片上方')
   win.webContents.sendInputEvent({type:'mouseUp',button:'left',x:move.x+26,y:move.y,clickCount:1})
   await delay(120)
   const moved = (await saved()).docs[0].plans[0].steps[0].at

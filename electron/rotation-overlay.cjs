@@ -5,6 +5,7 @@ const fs = require('fs')
 const shortcutModule = import('./rotation-shortcuts.mjs')
 const inputModule = import('./rotation-input.mjs')
 const { readSkillKey } = require('./rotation-win32.cjs')
+const { watchSkillKeys } = require('./rotation-raw-input.cjs')
 const { attachGuides } = require('./rotation-guides.cjs')
 const { resized } = require('./rotation-position.cjs')
 const panelWidth = mode => mode === 'single' ? 216 : mode === 'detail' ? 668 : 416
@@ -19,11 +20,69 @@ function attachRotationOverlay(main, dataDir) {
   const headless = process.env.TR_HEADLESS === '1'
   let checkTimer
   let revision = 0
+  let check, restoreThrottle
+  let watched = new Set()
+  let unwatch
+  const eventHeld = new Set()
+
+  function releaseInput() {
+    unwatch?.()
+    unwatch = null
+    watched.clear()
+    eventHeld.clear()
+  }
 
   function stopCheck() {
     revision++
     clearInterval(checkTimer)
     checkTimer = null
+    check = null
+    releaseInput()
+    if (restoreThrottle && !main.isDestroyed() && !main.webContents.isDestroyed()) {
+      main.webContents.setBackgroundThrottling(true)
+    }
+    restoreThrottle = undefined
+  }
+  function tick(syncHeld = false) {
+    if (main.isDestroyed() || !check?.(performance.timeOrigin + performance.now(), syncHeld)) {
+      // 在窗口消息回调结束后再解除监听。
+      const id = revision
+      setImmediate(()=>{ if (revision===id) stopCheck() })
+    }
+  }
+  function down(vk) {
+    // 已订阅的键只认按下和松开事件。松开后轮询可能仍读到旧的按下状态。
+    if (unwatch && watched.has(vk)) return eventHeld.has(vk)
+    return readSkillKey(vk)
+  }
+  function bindInput(keys) {
+    // 同一排轴推进到下一步时沿用订阅和按住状态，避免重新注册的间隙漏按。
+    if (keys.size===watched.size && [...keys].every(key=>watched.has(key))) return
+    releaseInput()
+    watched = keys
+    try {
+      const fallback = () => setImmediate(() => {
+        if (watched === keys && unwatch) {
+          unwatch()
+          unwatch = null
+          eventHeld.clear()
+          // 切换输入源时只同步当前按住的键，不补算一次按下。
+          tick(true)
+          if (!checkTimer) checkTimer = setInterval(tick,12)
+        }
+      })
+      unwatch = watchSkillKeys(main,keys,(vk,isDown)=>{
+        if (!check || watched!==keys || isDown===eventHeld.has(vk)) return
+        if (isDown) eventHeld.add(vk)
+        else eventHeld.delete(vk)
+        tick()
+      },fallback)
+    } catch {
+      // 无法订阅时保留原来的 GetAsyncKeyState 检测。
+      unwatch = null
+    }
+    // 仅在新订阅时取一次快照，播放前已经按住的键需先松开。
+    if (unwatch) for (const vk of keys) if (readSkillKey(vk)) eventHeld.add(vk)
   }
   // 只在已配置的鼠标键刚按下时判断，避免点击播放控制或拖动悬浮窗也算作普攻。
   function overControls() {
@@ -37,21 +96,37 @@ function attachRotationOverlay(main, dataDir) {
   }
   ipcMain.handle('rotation:check', async (event, state) => {
     if (event.sender !== main.webContents) return false
-    stopCheck()
-    if (!state) return true
+    if (!state) { stopCheck(); return true }
     if (process.platform !== 'win32' || !state.clock?.playing || !Number.isFinite(state.total) ||
-        state.total<=0 || state.total>3600 || !Array.isArray(state.rows)) return false
-    const request = revision
-    const { createSkillCheck } = await inputModule
+        state.total<=0 || !Array.isArray(state.rows)) { stopCheck(); return false }
+    const request = ++revision
+    const { createSkillCheck, skillBinding } = await inputModule
     if (request!==revision || main.isDestroyed()) return true
     const publish = results => main.webContents.send('rotation:match',state.clock.stamp,results)
     try {
-      const poll = createSkillCheck(state, [...registered.values(),'Alt+P'], readSkillKey, publish, overControls)
-      checkTimer = setInterval(() => {
-        if (main.isDestroyed() || !poll(performance.timeOrigin + performance.now())) stopCheck()
-      }, 12)
+      const keys = new Set()
+      for (const row of state.rows) {
+        const binding = skillBinding(row.key)
+        if (!binding) continue
+        keys.add(binding.vk)
+        if (binding.mask & 1) keys.add(17)
+        if (binding.mask & 2) keys.add(18)
+        if (binding.mask & 4) keys.add(16)
+      }
+      if (!keys.size) { stopCheck(); return false }
+      if (restoreThrottle===undefined) {
+        restoreThrottle = main.webContents.getBackgroundThrottling()
+        if (restoreThrottle) main.webContents.setBackgroundThrottling(false)
+      }
+      bindInput(keys)
+      check = createSkillCheck(state, [...registered.values(),'Alt+P'], down, publish, overControls)
+      // 按键推进直接由事件驱动。计时模式和轮询后备路径才需要定时器。
+      if (unwatch && state.clock.input==='step') {
+        clearInterval(checkTimer)
+        checkTimer = null
+      } else if (!checkTimer) checkTimer = setInterval(tick,12)
       return true
-    } catch { return false }
+    } catch { stopCheck(); return false }
   })
 
   function send(action) {

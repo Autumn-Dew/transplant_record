@@ -44,9 +44,24 @@ export function keyLabel(key, presses) {
   return presses>1 && key ? key+'×'+presses : key
 }
 
+// 主界面、悬浮窗和后台检测使用同一个时间基准。首趟结束后只重复指定区间。
+export function playbackPosition(clock, total, now) {
+  if (total <= 0) return {at:0, round:0}
+  const elapsed = clock.playing && clock.input!=='step' ? Math.max(0,now-clock.stamp)*clock.rate/1000 : 0
+  const raw = clock.at + elapsed
+  if (clock.input==='step' || !clock.playing || !clock.loop || raw < total) {
+    return {at:Math.min(raw,total), round:0}
+  }
+  const from = clock.loopFrom > 0 && clock.loopFrom < total ? clock.loopFrom : 0
+  const span = total - from
+  const round = Math.floor((raw-total+1e-9)/span) + 1
+  return {at:Math.round((raw-round*span)*1e9)/1e9, round}
+}
+
 // 仅在技能键按下的瞬间比较。每次按下最多确认一个动作，按住不会连续命中。
 // 只有未完成的连击需要传递部分进度，最终命中仍用 true，保持单键和推进逻辑一致。
 export function createSkillCheck({rows, clock, total, completed=[], progress={}}, reserved, down, publish, ignoreMouse=()=>false) {
+  clock = {playing:true, ...clock}
   const steps = rows.map(row => ({ ...row, binding:skillBinding(row.key) })).filter(s=>s.binding)
   const keys = [...new Set(steps.map(s=>s.binding.vk))]
   const ignored = reserved.map(skillBinding).filter(Boolean)
@@ -82,20 +97,21 @@ export function createSkillCheck({rows, clock, total, completed=[], progress={}}
     dirty = true
   }
   function updateActive(now) {
-    const elapsed = clock.at + Math.max(0,now-clock.stamp)*clock.rate/1000
-    if (!clock.loop && elapsed>=total) {
+    const {at,round} = playbackPosition(clock,total,now)
+    if (at>=total) {
       if (results.size) publish({})
       return false
     }
-    const round = Math.floor(elapsed/total)
     if (cycle!==round) {
       cycle = round
       index = 0
       active = []
       if (results.size) { results.clear(); dirty = true }
     }
-    const at = elapsed % total
-    while (index<steps.length && steps[index].at<=at) active.push(steps[index++])
+    while (index<steps.length && steps[index].at<=at) {
+      const step = steps[index++]
+      if (step.end>at) active.push(step)
+    }
     active = active.filter(step => {
       if (step.end>at) return true
       clear(step.id)
@@ -103,13 +119,13 @@ export function createSkillCheck({rows, clock, total, completed=[], progress={}}
     }).sort((a,b)=>a.order-b.order)
     return true
   }
-  return now => {
+  return (now, syncHeld = false) => {
     if (!byKey && !updateActive(now)) return false
     for (const vk of keys) {
       if (!down(vk)) held.delete(vk)
       else if (!held.has(vk)) {
         held.add(vk)
-        if (active.length) match(vk)
+        if (!syncHeld && active.length) match(vk)
       }
     }
     if (dirty) { publish(Object.fromEntries(results)); dirty=false }

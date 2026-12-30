@@ -15,6 +15,7 @@ Windows x64 桌面应用，使用 Electron 35、Vue 3、Vite 6 和 electron-buil
 | `npm run ui:smoke` | 加载现有 dist，验证页面和半屏侧栏，临时截图位于系统临时目录的 tr-shots 文件夹 |
 | `npm run ipc:smoke` | 使用真实主进程，在独立数据目录核对文件写入和读取 |
 | `npm run rotation:smoke` | 重新构建并测试编辑器、快捷键、悬浮窗、跨游戏保存和离线说明 |
+| `.\node_modules\.bin\electron.cmd tools/rotation-smoke.cjs --background --packaged` | 在 Windows 隐藏窗口验证后台输入注册、模拟事件推进、暂停释放和轮询回退 |
 | `npm run pack -- --win nsis --x64 --publish never` | 构建 Windows x64 安装包，输出到 `dist_electron/`，跳过自动发布 |
 | `.\node_modules\.bin\electron.cmd tools/rotation-smoke.cjs --packaged` | 用 Electron 测试进程加载刚生成的 `app.asar` 和旁边的原生模块 |
 
@@ -27,7 +28,7 @@ Windows x64 桌面应用，使用 Electron 35、Vue 3、Vite 6 和 electron-buil
 | 订单、托管与执行 | [domain](../src/domain/) 负责纯计算，[services](../src/services/) 处理写入与跨表规则，[repos.js](../src/data/repos.js) 管理业务记录 |
 | 价格与日报外观 | [price-skins.js](../src/data/price-skins.js)、[report-skins.js](../src/data/report-skins.js) 和 [canvas-appearance.js](../src/domain/canvas-appearance.js) |
 | 技能编排 | [TimelinePage.vue](../src/views/TimelinePage.vue)、[rotation.js](../src/domain/rotation.js) 和 [useRotation.js](../src/composables/useRotation.js) |
-| 悬浮窗与检测 | [rotation-overlay.cjs](../electron/rotation-overlay.cjs) 管理窗口和快捷键，[rotation-input.mjs](../electron/rotation-input.mjs) 判断按键，[rotation-win32.cjs](../electron/rotation-win32.cjs) 通过 Koffi 读取 Windows 按键状态 |
+| 悬浮窗与检测 | [rotation-overlay.cjs](../electron/rotation-overlay.cjs) 管理窗口、快捷键和检测生命周期，[rotation-input.mjs](../electron/rotation-input.mjs) 判断按键，[rotation-raw-input.cjs](../electron/rotation-raw-input.cjs) 处理 Windows 后台事件，[rotation-win32.cjs](../electron/rotation-win32.cjs) 补充按键状态 |
 | 设置与离线说明 | [SettingsPage.vue](../src/views/SettingsPage.vue) 引入 [UserGuide.vue](../src/components/UserGuide.vue)。说明正文直接来自 [user-guide.md](user-guide.md) |
 
 维护离线说明时用二级标题分章、三级标题分步骤，步骤正文用空行分段和纯文本。首页链接放在第一章之前。应用将正文渲染为文本，仓库和安装包共用同一份内容。修改章节或步骤后检查离线侧栏和两个冒烟脚本。

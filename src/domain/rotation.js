@@ -1,4 +1,4 @@
-import { skillInput } from '../../electron/rotation-input.mjs'
+import { playbackPosition, skillInput } from '../../electron/rotation-input.mjs'
 
 // 时间以秒录入，所有编辑都吸附到 0.1 秒，播放时保留连续精度。
 export const colors = ['#5279ed', '#079586', '#c35d30', '#9657d0', '#bd4572', '#547083']
@@ -82,12 +82,7 @@ export function place(doc, plan, step) {
 }
 
 export function positionAt(clock, duration, now) {
-  if (clock.input==='step') return Math.min(clock.at,duration)
-  const elapsed = clock.playing ? Math.max(0, now - clock.stamp) * clock.rate / 1000 : 0
-  const raw = clock.at + elapsed
-  if (duration <= 0) return 0
-  if (clock.playing && clock.loop) return raw % duration
-  return Math.min(raw, duration)
+  return playbackPosition(clock,duration,now).at
 }
 
 // 按键推进只确认同一开始时刻的动作。前一步即使仍在持续，也不用再次按键。
@@ -100,11 +95,35 @@ export function stepAt(rows, time) {
   return current ?? rows.at(-1)?.at ?? 0
 }
 
+// 开发页面热更新后，旧主进程可能仍对每次命中只返回 true，且不接受部分进度。
+// 用本步已有次数校验完成信号。新版检测器上报的 hits 是累计值，直接使用。
+export function stepFeedback(rows, clock, previous, incoming) {
+  const results = {...incoming}
+  let rearm = false
+  for (const {id, presses} of cuesAt(rows, clock.at, true).current) {
+    if (!(presses > 1)) continue
+    const last = previous[id]
+    const hits = last?.hits || 0
+    if (last === true) {
+      results[id] = true
+    } else if (incoming[id] === true && hits + 1 < presses) {
+      results[id] = {hits:hits + 1, miss:false}
+      rearm = true
+    } else if (hits && !incoming[id]) {
+      // 重新监听后，其他同刻动作的反馈可能不再携带这张卡片的进度。
+      results[id] = incoming[id] === false ? {hits, miss:true} : last
+    }
+  }
+  return {results, rearm}
+}
+
 export function advanceStep(rows, clock, results, total) {
   const {current,next} = cuesAt(rows,clock.at,true)
   if (!current.length || !current.every(s=>results[s.id]===true)) return null
   if (next.length) return {at:next[0].at,playing:true}
-  return clock.loop ? {at:rows[0].at,playing:true} : {at:total,playing:false}
+  if (!clock.loop) return {at:total,playing:false}
+  const first = rows.find(s=>s.at >= (clock.loopFrom || 0)) ?? rows[0]
+  return {at:first.at, playing:true}
 }
 
 export function cuesAt(rows, time, byKey=false) {
@@ -122,18 +141,23 @@ export function cuesAt(rows, time, byKey=false) {
 }
 
 // 以指针为零点，按当前动作决定行数。预告只占空闲位置，不抢占正在执行的行。
-export function rollingAt(rows, time, total, loop, past, ahead, byKey=false) {
+export function rollingAt(rows, time, total, loop, past, ahead, byKey=false, loopFrom=0, wrapped=false) {
   if (!total || !rows.length) return [[]]
   const cards = []
-  const first = loop ? Math.floor((time-past)/total) : 0
-  const last = loop ? Math.floor((time+ahead)/total) : 0
+  if (!(loopFrom>=0 && loopFrom<total)) loopFrom = 0
+  const span = tick(total-loopFrom) || total
+  const first = loop && (!loopFrom || wrapped) ? Math.min(0,Math.floor((time-past-loopFrom)/span)) : 0
+  const last = loop ? Math.max(0,Math.floor((time+ahead-loopFrom)/span)) : 0
   for (let cycle=first; cycle<=last; cycle++) {
-    const offset = cycle*total
+    const offset = tick(cycle*span)
     for (const row of rows) {
-      if (row.at+offset>=time+ahead) break
-      if (row.end+offset<=time-past) continue
-      if (byKey && row.at+offset<time && row.end+offset>time) continue
-      cards.push({row, start:tick(row.at+offset), end:tick(row.end+offset), extra:0})
+      if ((cycle || wrapped) && row.at < loopFrom) continue
+      const start = tick(row.at+offset)
+      if (start>=time+ahead) break
+      const end = tick(row.end+offset)
+      if (end<=time-past) continue
+      if (byKey && start<time && end>time) continue
+      cards.push({row, start, end, extra:0})
     }
   }
   cards.sort((a,b) => a.start-b.start || a.row.order-b.row.order)
