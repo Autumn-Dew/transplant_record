@@ -152,7 +152,7 @@ const navItems = [
   },
   {
     key: 'timeline',
-    label: '排轴器',
+    label: '技能排轴',
     iconPath: 'M4 5h8v4H4zM12 12h8v4h-8zM4 20h16M9 2v3M9 9v8',
   },
   {

@@ -43,8 +43,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, inject, provide, onMounted } from 'vue'
+import { ref, reactive, watch, inject, provide, onMounted, onUnmounted } from 'vue'
 import { readSkins } from '@/data/report-skins.js'
+import { readReportDrafts, writeReportDrafts } from '@/data/report-draft.js'
 import ReportSheet from '@/components/ReportSheet.vue'
 import { usePageEnter } from '@/composables/usePageEnter.js'
 import { readReportPages, writeReportPages, MAX_REPORT_PAGES } from '@/data/report-pages.js'
@@ -52,6 +53,26 @@ import { readReportPages, writeReportPages, MAX_REPORT_PAGES } from '@/data/repo
 const MAX_PAGES = MAX_REPORT_PAGES
 // 所有页签共用同一份皮肤库，避免另一页导入时用旧列表覆盖新皮肤。
 provide('reportSkinLibrary', ref(readSkins()))
+
+// 同一游戏的所有日报页使用同一个模板，避免其他页保存时覆盖刚调整的顺序。
+const drafts = reactive(readReportDrafts())
+provide('reportDrafts', drafts)
+let draftTimer
+function flushDrafts() {
+  if (!draftTimer) return
+  clearTimeout(draftTimer)
+  draftTimer = null
+  writeReportDrafts(drafts)
+}
+watch(drafts, () => {
+  clearTimeout(draftTimer)
+  draftTimer = setTimeout(flushDrafts, 300)
+})
+onMounted(() => window.addEventListener('pagehide', flushDrafts))
+onUnmounted(() => {
+  window.removeEventListener('pagehide', flushDrafts)
+  flushDrafts()
+})
 
 const activeTab = inject('activeTab', null)
 

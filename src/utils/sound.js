@@ -31,14 +31,44 @@ function readEnabled() {
 }
 let enabled = readEnabled()
 
+// 四次确认共用一档音量。旧版没有此键，保持原本的满音量。
+function volumePercent(value) {
+  if (value == null || String(value).trim() === '') return 100
+  const n = Number(value)
+  return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 100
+}
+function readOverchargeVolume() {
+  try { return volumePercent(localStorage.getItem(KEYS.OVERCHARGE_VOLUME)) } catch { return 100 }
+}
+let overchargeVolume = readOverchargeVolume()
+export function getOverchargeVolume() { return overchargeVolume }
+function applyOverchargeVolume(percent) {
+  overchargeVolume = percent
+  for (const name of OVERCHARGE_SFX) {
+    const audio = cache.get(name)
+    if (audio) {
+      audio.volume = percent / 100
+      if (!percent) audio.pause()
+    }
+  }
+}
+export function setOverchargeVolume(value) {
+  applyOverchargeVolume(volumePercent(value))
+  try { localStorage.setItem(KEYS.OVERCHARGE_VOLUME, String(overchargeVolume)) } catch { /* 仅本次生效 */ }
+  return overchargeVolume
+}
+
 export function isSoundEnabled() { return enabled }
-// 重新读取总开关（备份恢复 / 清除数据后同步内存状态）
+// 备份恢复 / 清除数据后同步内存中的两项偏好。
 export function reloadSoundEnabled() {
   enabled = readEnabled()
+  applyOverchargeVolume(readOverchargeVolume())
+  if (!enabled) stopSounds()
   return enabled
 }
 export function setSoundEnabled(v) {
   enabled = v !== false
+  if (!enabled) stopSounds()
   try { localStorage.setItem(KEYS.SOUND_ENABLED, String(enabled)) } catch { /* 存储不可用：仅本次生效 */ }
   try {
     if (typeof window !== 'undefined') {
@@ -62,6 +92,10 @@ function getAudio(name) {
 // 悬停音效专用小池：连续掠过多个元素时，前一声不会被后一声截断
 const HOVER_POOL_SIZE = 3
 const hoverPool = []
+function stopSounds() {
+  for (const audio of cache.values()) audio.pause()
+  for (const audio of hoverPool) audio.pause()
+}
 let hoverCursor = 0
 function getHoverAudio() {
   while (hoverPool.length < HOVER_POOL_SIZE) {
@@ -78,8 +112,11 @@ function getHoverAudio() {
 // 播放指定音效（失败静默，绝不打断交互）
 export function playSfx(name) {
   if (!enabled || !name || !HAS_AUDIO) return
+  const volume = OVERCHARGE_SFX.includes(name) ? overchargeVolume / 100 : 1
+  if (!volume) return
   try {
     const a = getAudio(name)
+    a.volume = volume
     try { a.currentTime = 0 } catch { /* 尚未元数据加载完成 */ }
     const p = a.play()
     if (p && typeof p.catch === 'function') p.catch(() => {})
@@ -90,6 +127,21 @@ export function playSfx(name) {
 export function playOvercharge(step) {
   const i = Math.max(0, Math.min(Number(step) || 0, OVERCHARGE_SFX.length - 1))
   playSfx(OVERCHARGE_SFX[i])
+}
+
+// 试听只走音频通道，不推进任何确认计数。
+export function previewConfirmationSounds(onEnd) {
+  let step = 0
+  playOvercharge(step++)
+  const timer = setInterval(() => {
+    if (!enabled || !overchargeVolume || step >= OVERCHARGE_SFX.length) {
+      clearInterval(timer)
+      onEnd()
+      return
+    }
+    playOvercharge(step++)
+  }, 300)
+  return () => clearInterval(timer)
 }
 
 // 单次即生效的操作

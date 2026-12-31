@@ -117,8 +117,11 @@ test('右侧抽屉统一从窗口中线展开，长表单固定标题与底部�
   const css = read('src/assets/css/page-common.css')
   assert.match(css, /\.modal-mask \.edit-popup \{[^}]*width: 50vw;/)
   assert.doesNotMatch(css, /\.modal-mask \.edit-popup:is\([^)]+\) \{[^}]*\bwidth:/)
-  assert.match(css, /h4:first-child \{[^}]*position: sticky/)
-  assert.match(css, /\.edit-actions:last-child \{[^}]*position: sticky/)
+  // 标题和操作栏是固定的兄弟节点，仅中间内容可以滚动。
+  assert.match(css, /\.edit-popup:has\(> \.drawer-content\) \{[^}]*flex-direction: column;[^}]*overflow: hidden/)
+  assert.match(css, /h4:first-child \{[^}]*flex: none/)
+  assert.match(css, /\.edit-popup > \.drawer-content \{[^}]*flex: 1; min-height: 0;[^}]*overflow: auto/)
+  assert.match(css, /\.edit-actions:last-child \{[^}]*flex: none/)
 })
 
 test('主导航记忆展开偏好，价格目录支持定位和新增后聚焦', () => {

@@ -62,7 +62,7 @@ export function countdownValue(row, today) {
 }
 export function normalizeRows(list, { allowEmpty = false } = {}) {
   return (Array.isArray(list) ? list : [])
-    .map(item => {
+    .map((item, index) => {
       if (typeof item === 'string') {
         const label = item.trim()
         if (!label && !allowEmpty) return null
@@ -77,6 +77,9 @@ export function normalizeRows(list, { allowEmpty = false } = {}) {
         : item.kind === 'roll' ? 'roll'
         : 'check'
       const row = { label, kind }
+      if (typeof item.lineId === 'string' && /^[a-zA-Z0-9_-]+$/.test(item.lineId)) row.lineId = item.lineId
+      // 同名的单次任务要各自保留本次填写的内容。
+      if (kind === 'oneshot') row.lineId ??= String(index)
       // 倒计时行：基准值 + 基准日期，显示时按天数差自动递减
       if (kind === 'countdown') {
         // baseDate 是「这个数字是哪天填的」。没有它就没法递减，退化成文本行。
@@ -128,8 +131,23 @@ function widthOf(value, fallback) {
 }
 
 function lineList(v) {
-  // 默认「完成」：自定义卡片的按钮型条目一新建就是选中状态（和内置任务项一致）
-  return normalizeRows(v, { allowEmpty: true }).map(row => ({ done: true, ...row }))
+  // 旧版按卡片 id 和原始行号保存数值。首次读取就固定这个行号，后续移动不改存储键。
+  const rows = normalizeRows(v, { allowEmpty: true })
+  const used = new Set()
+  return rows.map((row, index) => {
+    let lineId = row.lineId ?? String(index)
+    if (used.has(lineId)) lineId = newCardId()
+    used.add(lineId)
+    return { done: true, ...row, lineId }
+  })
+}
+
+export function customKey(card, index) {
+  return '__custom:' + card.id + '#' + (card.lines[index]?.lineId ?? index)
+}
+
+export function newCustomLine() {
+  return { lineId: newCardId(), label: '', kind: 'text', done: true }
 }
 
 /** 规范化单张卡片；非法输入返回 null */
@@ -190,24 +208,24 @@ export function appendCustomCard(layout, title = '自定义卡片') {
     title: str(title) || '自定义卡片',
     width: 'half',
     visible: true,
-    lines: [
-      { label: '', kind: 'text', done: true },
-      { label: '', kind: 'text', done: true },
-      { label: '', kind: 'text', done: true },
-    ],
+    lines: Array.from({ length: 3 }, newCustomLine),
   }]
 }
 
-/** 上移 / 下移一张卡片（返回新数组，越界时原样返回） */
+/** 目标为移动后的下标。原样移动整项，保留编辑中的空行、隐藏状态和运行时标识。 */
+export function moveReportItem(list, from, to) {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from === to ||
+      from < 0 || to < 0 || from >= list.length || to >= list.length) return list
+  const next = [...list]
+  const [item] = next.splice(from, 1)
+  next.splice(to, 0, item)
+  return next
+}
+
 export function moveCard(layout, id, delta) {
   const list = normalizeReportLayout(layout)
-  const i = list.findIndex(c => c.id === id)
-  const j = i + delta
-  if (i < 0 || j < 0 || j >= list.length) return list
-  const next = [...list]
-  const [card] = next.splice(i, 1)
-  next.splice(j, 0, card)
-  return next
+  const from = list.findIndex(c => c.id === id)
+  return moveReportItem(list, from, from + delta)
 }
 
 /** 删除一张卡片（内置卡不允许删除，只能隐藏） */

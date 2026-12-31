@@ -42,7 +42,7 @@ function select(index) {
 .guide-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 nav {
   display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px;
-  padding: 14px 22px; border-bottom: 1px solid var(--border-color);
+  padding: 12px var(--drawer-pad); border-bottom: 1px solid var(--drawer-rule);
 }
 button {
   cursor: pointer; color: var(--text-primary); background: var(--bg-secondary);
@@ -52,9 +52,9 @@ button:hover { border-color: var(--text-primary); }
 button[aria-current] {
   color: var(--accent-ink); background: var(--accent); font-weight: 700; border-color: var(--accent);
 }
-article { padding: 20px 22px; min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: thin; user-select: text; }
+article { padding: 16px var(--drawer-pad); min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: thin; user-select: text; }
 article:focus-visible, button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
-h4 { margin: 0; padding-bottom: 10px; font-size: 17px; border-bottom: 2px solid var(--border-color); }
+h4 { margin: 0; padding: 7px 10px; font-size: 15px; border-left: 3px solid var(--accent); background: var(--drawer-tint); }
 .guide-steps { list-style: none; margin: 0; padding: 0; counter-reset: guide; }
 li { position: relative; padding: 16px 0 16px 40px; counter-increment: guide; }
 li + li { border-top: 1px solid var(--rule-soft); }

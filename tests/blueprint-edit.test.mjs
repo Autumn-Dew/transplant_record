@@ -160,6 +160,16 @@ test('未指定 id 时自动生成新的唯一 id', () => {
 
 // ══════════ 与 repository 集成（真实数据路径）══════════
 
+test('新蓝图和副本排在末尾，保留已手动调整的顺序', () => {
+  reset()
+  blueprintsRepo.replaceAll([{ ...SRC, id: 'b' }, { ...SRC, id: 'a' }])
+  blueprintsRepo.add({ ...SRC, id: '1' })
+  blueprintsRepo.add(duplicateBlueprint(SRC, { id: '2' }))
+  blueprintsRepo.update('1', { name: '编辑后' })
+  blueprintsRepo.reload()
+  assert.deepEqual(blueprintsRepo.plain().map(b => b.id), ['b', 'a', '1', '2'])
+})
+
 test('副本写入后互不影响：改副本 / 删副本都不影响原记录', () => {
   reset()
   blueprintsRepo.add({ ...SRC })

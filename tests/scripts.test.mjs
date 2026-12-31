@@ -183,10 +183,13 @@ test('页面形态：左栏项目 + 右栏「模板 / 预览」两个框，抽�
     /\.sc-drawer \.sc-field,\s*\n\.sc-btn-popup \.sc-field \{\s*\n\s*flex-direction: column/,
     '设置抽屉与快捷按钮弹窗的字段标题移到上面',
   )
-  // 变量块仍在文本框之前
-  const varAt = page.indexOf('可用变量 —— 点一下插到下面的文本框')
+  // 常用的名称和正文相邻，变量紧跟正文，避免编辑时反复上下滚动。
+  const nameAt = page.indexOf('v-model="btnDraft.title"')
+  const varAt = page.indexOf('@click="appendVarToButton(v)"')
   const bodyAt = page.indexOf('class="sc-textarea sc-btn-textarea"')
-  assert.ok(varAt > 0 && bodyAt > 0 && varAt < bodyAt, '变量块在文本框之前')
+  assert.ok(nameAt > 0 && nameAt < bodyAt && bodyAt < varAt, '按钮名称、正文、变量按编辑顺序排列')
+  assert.match(page, /@click="editButton\(b, true\)"/)
+  assert.match(page, /if \(!canDiscardButton\(\)\) return/)
 
   // 抽屉只剩信誉链接 + QQ / 微信
   assert.match(page, /class="edit-popup pd-popup sc-drawer"/)

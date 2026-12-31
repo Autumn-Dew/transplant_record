@@ -111,50 +111,52 @@
       <div class="modal-mask" v-if="showDetail" @click.self="closeDetail">
         <div class="edit-popup">
           <h4>蓝图详情</h4>
-          <div class="detail-grid">
-            <p class="detail-section">蓝图信息</p>
-            <div class="detail-field"><span class="dl">分组</span>
-              <input v-if="detailEditMode" v-model="detailRecord.group" class="form-select" placeholder="未分组" list="bp-groups" />
-              <span class="dv" v-else>{{ detailRecord.group || '未分组' }}</span>
+          <div class="drawer-content">
+            <div class="detail-grid">
+              <p class="detail-section">蓝图信息</p>
+              <div class="detail-field full-row"><span class="dl">蓝图码</span>
+                <input v-if="detailEditMode" v-model="detailRecord.code" class="form-select mono-input" />
+                <span class="dv" v-else :class="{ copyable: detailRecord.code }" @click="copyCode(detailRecord)" :title="detailRecord.code ? '点击复制' : ''">{{ detailRecord.code || '—' }}</span>
+              </div>
+              <div class="detail-field"><span class="dl">分组</span>
+                <input v-if="detailEditMode" v-model="detailRecord.group" class="form-select" placeholder="未分组" list="bp-groups" />
+                <span class="dv" v-else>{{ detailRecord.group || '未分组' }}</span>
+              </div>
+              <div class="detail-field"><span class="dl">名称</span>
+                <input v-if="detailEditMode" v-model="detailRecord.name" class="form-select" />
+                <span class="dv" v-else>{{ detailRecord.name || '—' }}</span>
+              </div>
+              <div class="detail-field"><span class="dl">占地</span>
+                <input v-if="detailEditMode" v-model="detailRecord.land" class="form-select" />
+                <span class="dv" v-else>{{ detailRecord.land || '—' }}</span>
+              </div>
+              <div class="detail-field"><span class="dl">产物</span>
+                <input v-if="detailEditMode" v-model="detailRecord.products" class="form-select" />
+                <span class="dv" v-else>{{ detailRecord.products || '—' }}</span>
+              </div>
+              <div class="detail-field"><span class="dl">蓝图来源</span>
+                <input v-if="detailEditMode" v-model="detailRecord.source" class="form-select" />
+                <span class="dv" v-else>{{ detailRecord.source || '—' }}</span>
+              </div>
+              <div class="detail-field"><span class="dl">颜色</span>
+                <ColorPicker v-if="detailEditMode" v-model="detailRecord.color" />
+                <span v-else class="dv">
+                  <span v-if="detailRecord.color" class="color-preview" :style="{ background: detailRecord.color }"></span>{{ detailRecord.color || '—' }}
+                </span>
+              </div>
+            <div class="detail-field full-row"><span class="dl">备注</span>
+              <textarea v-if="detailEditMode" v-model="detailRecord.note" class="blueprint-note" rows="3" placeholder="材料消耗、注意事项等"></textarea>
+                <span v-else class="dv">{{ detailRecord.note || '—' }}</span>
+              </div>
             </div>
-            <div class="detail-field"><span class="dl">蓝图码</span>
-              <input v-if="detailEditMode" v-model="detailRecord.code" class="form-select mono-input" />
-              <span class="dv" v-else :class="{ copyable: detailRecord.code }" @click="copyCode(detailRecord)" :title="detailRecord.code ? '点击复制' : ''">{{ detailRecord.code || '—' }}</span>
-            </div>
-            <div class="detail-field"><span class="dl">名称</span>
-              <input v-if="detailEditMode" v-model="detailRecord.name" class="form-select" />
-              <span class="dv" v-else>{{ detailRecord.name || '—' }}</span>
-            </div>
-            <div class="detail-field"><span class="dl">占地</span>
-              <input v-if="detailEditMode" v-model="detailRecord.land" class="form-select" />
-              <span class="dv" v-else>{{ detailRecord.land || '—' }}</span>
-            </div>
-            <div class="detail-field"><span class="dl">产物</span>
-              <input v-if="detailEditMode" v-model="detailRecord.products" class="form-select" />
-              <span class="dv" v-else>{{ detailRecord.products || '—' }}</span>
-            </div>
-            <div class="detail-field"><span class="dl">蓝图来源</span>
-              <input v-if="detailEditMode" v-model="detailRecord.source" class="form-select" />
-              <span class="dv" v-else>{{ detailRecord.source || '—' }}</span>
-            </div>
-            <div class="detail-field"><span class="dl">颜色</span>
-              <ColorPicker v-if="detailEditMode" v-model="detailRecord.color" />
-              <span v-else class="dv">
-                <span v-if="detailRecord.color" class="color-preview" :style="{ background: detailRecord.color }"></span>{{ detailRecord.color || '—' }}
-              </span>
-            </div>
-            <div class="detail-field"><span class="dl">备注</span>
-              <input v-if="detailEditMode" v-model="detailRecord.note" class="pd-inp" placeholder="备注（如：材料消耗 / 注意事项）" />
-              <span v-else class="dv">{{ detailRecord.note || '—' }}</span>
-            </div>
+            <datalist id="bp-groups">
+              <option v-for="g in groups" :key="g" :value="g" />
+            </datalist>
           </div>
-          <datalist id="bp-groups">
-            <option v-for="g in groups" :key="g" :value="g" />
-          </datalist>
-          <div class="edit-actions" style="margin-top:16px">
+          <div class="edit-actions">
             <button v-if="!detailEditMode" class="save-btn" @click="detailEditMode = true">编辑</button>
-            <button v-else class="save-btn" :style="cfm.styleOf('save-detail')" :title="cfm.titleOf('save-detail', '保存')" @click="saveDetail">保存</button>
-            <button v-if="!detailEditMode" class="cancel-btn" :style="cfm.styleOf('duplicate')" :title="cfm.titleOf('duplicate', '以此为基础新建')" @click="duplicateDetail">以此为基础新建</button>
+            <button v-else class="save-btn" data-sfx-overcharge :style="cfm.styleOf('save-detail')" :title="cfm.titleOf('save-detail', '保存')" @click="saveDetail">保存</button>
+            <button v-if="!detailEditMode" class="cancel-btn" data-sfx-overcharge :style="cfm.styleOf('duplicate')" :title="cfm.titleOf('duplicate', '以此为基础新建')" @click="duplicateDetail">以此为基础新建</button>
             <button class="cancel-btn" @click="closeDetail">{{ detailEditMode ? '取消' : '关闭' }}</button>
           </div>
         </div>
@@ -370,8 +372,15 @@ function openDetailDialog(item) {
   showDetail.value = true
 }
 function closeDetail() {
+  if (detailEditMode.value) {
+    const original = blueprintsRepo.find(detailRecord.value.id)
+    const changed = original && Object.keys(detailRecord.value).some(key => original[key] !== detailRecord.value[key])
+    if (changed && !window.confirm('蓝图修改尚未保存，确定放弃并关闭吗？')) return
+  }
   showDetail.value = false
   detailEditMode.value = false
+  cfm.reset('save-detail')
+  cfm.reset('duplicate')
 }
 // 以当前详情记录为基础新建：深拷贝为**完全独立**的新蓝图，随后直接在弹窗里编辑副本。
 // 副本与原记录互不影响（分组 / 字段 / 颜色 / 字号都各自独立）。
@@ -417,12 +426,16 @@ function saveDetail() {
 
 function handleAdd() { startAdd('blueprints'); navigateToAdd('blueprints') }
 
-function onKeydown(e) { if (e.key === 'Escape') { closeDetail() } }
+function onKeydown(e) { if (e.key === 'Escape' && showDetail.value && !e.defaultPrevented && !e.isComposing) closeDetail() }
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <style scoped>
+.blueprint-note {
+  width: 100%; resize: vertical; min-height: 70px; padding: 8px 10px; font: inherit;
+  background: var(--bg-secondary); border: 1px solid var(--drawer-rule); color: var(--text-primary);
+}
 .bp-col { flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bp-col.code { font-family: var(--font-mono) !important; font-weight: 600; flex: 1.2; }
 .bp-col.name { font-weight: 700; flex: 0.8; }

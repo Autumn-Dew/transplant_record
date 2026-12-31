@@ -541,7 +541,11 @@ async function importJSON(e) {
 .ad-directory { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--bg-primary); border: 1px solid var(--border-color); }
 .ad-directory strong { font-size: 14px; }
 .ad-directory input { width: 100%; height: 32px; padding: 0 8px; flex: none; }
-.ad-directory nav, .ad-body { overflow: auto; scrollbar-width: thin; }
+.ad-directory nav, .ad-body { min-height: 0; overflow: auto; scrollbar-width: thin; }
+.ad-directory nav { flex: 1; }
+.ad-directory nav > small { padding: 8px; }
+.ad-directory button > small { flex: none; font-variant-numeric: tabular-nums; }
+.ad-directory button.active { box-shadow: inset 3px 0 var(--accent); }
 .ad-directory button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; background: transparent; color: inherit; padding: 10px 8px; text-align: left; font: inherit; font-size: 13px; border: none; border-bottom: 1px solid var(--border-color); cursor: pointer; }
 .ad-directory button span { overflow-wrap: anywhere; }
 .ad-directory small { font-size: 11px; display: block; opacity: .78; }

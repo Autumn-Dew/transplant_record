@@ -8,7 +8,7 @@
     <header v-if="!data.locked && menu">
       <button @click="control('toggle')">{{ data.clock.playing && time < data.total ? '暂停' : '播放' }}</button>
       <button @click="control('reset')">复位</button>
-      <button @click="control('lock')" title="锁定后鼠标穿透，可在排轴器解锁">锁定</button>
+      <button @click="control('lock')" title="锁定后鼠标穿透，可在技能排轴解锁">锁定</button>
       <button @click="control('close')">关闭</button>
     </header>
   </section>

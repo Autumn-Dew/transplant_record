@@ -84,8 +84,8 @@ async function main() {
     fs.writeFileSync(path.join(out, file+'.png'),image.resize({ width: win.getBounds().width }).toPNG())
   }
   const nav = async () => {
-    await until(() => !win.webContents.isLoading() && run("!!document.querySelector('[title=排轴器]')"),'nav')
-    await click('[title=排轴器]')
+    await until(() => !win.webContents.isLoading() && run("!!document.querySelector('[title=技能排轴]')"),'nav')
+    await click('[title=技能排轴]')
     await until(() => run("!!document.querySelector('.timeline-page')"),'page')
     await delay(540)
   }
@@ -222,7 +222,7 @@ async function main() {
   assert.equal(await count(),8)
   // 旧安装包也可能使用同一个版本号，检查实际渲染的排轴控件。
   for (const selector of ['.library-toggle', '.library .density', '.actor-head .fold', '.copy-actor', '.rate-picker .sb-trigger']) {
-    assert(await run("!!document.querySelector('.timeline-page "+selector+"')?.offsetWidth"), '排轴器缺少控件 '+selector)
+    assert(await run("!!document.querySelector('.timeline-page "+selector+"')?.offsetWidth"), '技能排轴缺少控件 '+selector)
   }
   const actorHeight = () => run("document.querySelector('.library .actor').offsetHeight")
   const fullHeight = await actorHeight()
@@ -671,7 +671,8 @@ async function main() {
   const finishAnimations = () => run("document.getAnimations().forEach(a=>{if(Number.isFinite(a.effect.getTiming().iterations))a.finish()});true")
   await finishAnimations()
   assert.equal(await run("document.querySelectorAll('.guide-popup nav button').length"),8)
-  assert.equal(await run("document.querySelectorAll('.guide-steps li').length"),4)
+  assert.equal(await run("document.querySelectorAll('.guide-steps li').length"),5)
+  assert(await run("document.querySelector('#guide-article').innerText.includes('连点确认音量')"))
   assert.equal(await run("document.querySelector('.guide-popup .drawer-foot span:last-child').textContent"),'v'+require('../package.json').version)
   for (let i=1;i<=8;i++) {
     await click('.guide-popup nav button:nth-child('+i+')')

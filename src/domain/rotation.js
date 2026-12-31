@@ -204,7 +204,7 @@ function label(value, limit = 32, optional = false) {
 // 在独立副本里导入，重建所有关联，不信任文件中的游戏 ID，也不覆盖本地角色设置。
 export function importPlan(source, raw) {
   if (raw?.type !== 'transplant-rotation' || raw.version !== 1 || !Array.isArray(raw.actors) || !Array.isArray(raw.steps)) {
-    throw new Error('请选择排轴器导出的 JSON 文件')
+    throw new Error('请选择技能排轴导出的 JSON 文件')
   }
   const doc = JSON.parse(JSON.stringify(source))
   const plan = newPlan(label(raw.name))

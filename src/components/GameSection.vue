@@ -22,8 +22,9 @@
       <!-- 游戏列表 -->
       <div class="gm-col-list">
         <div class="gm-col-head">游戏目录</div>
-        <input class="gm-search" type="search" aria-label="查找游戏" placeholder="搜索游戏名称或简称" v-model="gameQuery" @keydown.esc="gameQuery = ''" />
-        <TransitionGroup name="mv-list" tag="div" class="gm-list-body">
+        <input class="gm-search" type="search" aria-label="查找游戏" placeholder="搜索游戏名称或简称" v-model="gameQuery"
+          @keydown.enter="pickFirstGame" @keydown.esc="!$event.isComposing && (gameQuery = '')" />
+        <TransitionGroup ref="gameList" name="mv-list" tag="div" class="gm-list-body">
           <div
             v-for="g in visibleGames"
             :key="g.id"
@@ -90,18 +91,20 @@
     </div>
 
     <!-- 删除确认 -->
-    <div class="modal-mask" v-if="removeTarget" @click.self="removeTarget = null">
+    <div class="modal-mask" v-if="removeTarget" @click.self="removeTarget = null" @keydown.esc="removeTarget = null">
       <div class="edit-popup">
         <h4>删除游戏「{{ removeTarget.name }}」</h4>
-        <p class="detail-section" v-if="removeUsage.hasRotation">该游戏已有角色或排轴，归档可以保留这些数据。也可以先在排轴器中移除相关内容。</p>
-        <p class="detail-section" v-else-if="removeUsage.count">
-          该游戏已被 {{ removeUsage.count }} 个项目引用，无法删除。可以改为「归档」，历史数据会完整保留。
-        </p>
-        <p class="detail-section" v-else>该游戏没有任何项目引用，可以安全删除。</p>
-        <div class="edit-actions" style="margin-top:16px">
+        <div class="drawer-content">
+          <p class="detail-section" v-if="removeUsage.hasRotation">该游戏已有角色或排轴，归档可以保留这些数据。也可以先在技能排轴中移除相关内容。</p>
+          <p class="detail-section" v-else-if="removeUsage.count">
+            该游戏已被 {{ removeUsage.count }} 个项目引用，无法删除。可以改为「归档」，历史数据会完整保留。
+          </p>
+          <p class="detail-section" v-else>该游戏没有任何项目引用，可以安全删除。</p>
+        </div>
+        <div class="edit-actions">
           <button class="save-btn" v-if="removeUsage.count || removeUsage.hasRotation" @click="archiveTarget">改为归档</button>
           <button class="save-btn danger" v-else @click="confirmRemove">确认删除</button>
-          <button class="cancel-btn" @click="removeTarget = null">取消</button>
+          <button ref="cancelRemove" class="cancel-btn" @click="removeTarget = null">取消</button>
         </div>
       </div>
     </div>
@@ -127,6 +130,18 @@ const visibleGames = computed(() => {
 })
 const stats = computed(() => gameStats())
 const currentId = ref('')
+const gameList = ref(null)
+function pickFirstGame(event) {
+  if (event.isComposing || !visibleGames.value.length) return
+  event.preventDefault()
+  currentId.value = visibleGames.value[0].id
+  nextTick(() => nameInput.value?.focus())
+}
+watch([currentId, gameQuery], () => {
+  if (!gameQuery.value.trim() || visibleGames.value[0]?.id === currentId.value) {
+    gameList.value?.$el?.querySelector('.gm-item.active:not(.mv-list-leave-active)')?.scrollIntoView({ block: 'nearest' })
+  }
+}, { flush: 'post' })
 const current = computed(() => games.value.find(g => g.id === currentId.value) || null)
 
 // 数据补齐统一在 src/main.js 的 hydrateAll() 里做；这里只跟着数据变化选中第一项
@@ -166,6 +181,8 @@ function archiveCurrent() { if (current.value) archiveGame(current.value.id) }
 
 // 删除：有引用则只能归档（二次确认在弹窗内完成）
 const removeTarget = ref(null)
+const cancelRemove = ref(null)
+watch(removeTarget, game => { if (game) cancelRemove.value?.focus() }, { flush: 'post' })
 const removeUsage = ref({ count: 0 })
 const removeLabel = '删除'
 function askRemoveGame(game) {

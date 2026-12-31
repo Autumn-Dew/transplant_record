@@ -899,6 +899,11 @@
   align-items: stretch;
   justify-content: flex-end;
 }
+.modal-mask {
+  --drawer-pad: clamp(16px, 1.65vw, 26px);
+  --drawer-rule: color-mix(in srgb, var(--text-primary) 20%, transparent);
+  --drawer-tint: color-mix(in srgb, var(--accent) 9%, var(--surface-raised, var(--bg-primary)));
+}
 .modal-mask .edit-popup {
   /* 所有抽屉沿窗口中线展开，不受左侧导航宽度影响。 */
   width: 50vw;
@@ -910,35 +915,60 @@
   animation: drawer-slide-in var(--motion-duration-normal, 180ms) var(--motion-easing-ease, ease) both;
   scroll-padding-block: 64px 80px;
 }
+/* 详情、编辑和确认侧栏共用三段布局，标题和按钮始终在滚动区之外。 */
+.modal-mask .edit-popup:has(> .drawer-content) {
+  display: flex; flex-direction: column; padding: 0; overflow: hidden;
+  background: var(--surface-raised, var(--bg-primary));
+}
 html[data-theme] .modal-mask .edit-popup > h4:first-child {
-  position: sticky;
-  top: -16px;
-  z-index: 4;
-  background-color: var(--surface-raised, var(--bg-primary));
-  margin-top: -16px;
-  padding: 16px 8px 12px;
-  line-height: 1.5;
-  font-size: 16px;
+  flex: none; margin: 0; padding: 16px var(--drawer-pad);
+  font-size: 18px; line-height: 1.45; overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--drawer-rule);
 }
-/* 主题的装饰线跟随固定标题，不能落到正在滚动的输入框上。 */
 html[data-theme] .local-music .modal-mask .edit-popup > h4:first-child::after { bottom: 0; }
-.modal-mask .edit-popup > .edit-actions:last-child {
-  position: sticky;
-  bottom: -16px;
-  z-index: 3;
-  background-color: var(--surface-raised, var(--bg-primary));
-  padding-block: 12px 16px;
-  margin-bottom: -16px;
-  border-top: 1px solid var(--border-color);
-  align-items: center;
-  flex-wrap: wrap;
+.edit-popup > .drawer-content {
+  flex: 1; min-height: 0; padding: 16px var(--drawer-pad) 22px;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  scroll-padding-block: 12px; container-type: inline-size;
 }
-.modal-mask .edit-popup > .edit-actions:last-child button { min-height: 32px; }
-.modal-mask .edit-popup .detail-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px 20px; }
-.modal-mask .edit-popup .detail-field { min-width: 0; align-items: center; }
-.modal-mask .edit-popup .detail-field .dl { font-size: 12px; opacity: .8; }
-.modal-mask .edit-popup .detail-section { font-size: 13px; opacity: .9; }
-@media (max-width: 740px) {
+.modal-mask .edit-popup > .edit-actions:last-child {
+  flex: none; gap: 8px; margin: 0; padding: 12px var(--drawer-pad);
+  border-top: 1px solid var(--drawer-rule); background: var(--bg-secondary);
+  align-items: center; justify-content: flex-end; flex-wrap: wrap;
+}
+.modal-mask .edit-popup > .edit-actions:last-child button {
+  flex: none; min-height: 34px; min-width: 84px; padding: 6px 14px; font-size: 13px;
+}
+.modal-mask .edit-popup > .pd-actions:last-child button { min-width: 60px; padding-inline: 10px; }
+.modal-mask .edit-popup > .pd-actions small { flex-basis: 100%; }
+.modal-mask .edit-popup .detail-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 20px; }
+.drawer-content .detail-grid :is(.full-row,.pd-note) { grid-column: 1 / -1; }
+.modal-mask .edit-popup .detail-field {
+  min-width: 0; min-height: 38px; align-items: center; gap: 6px 10px;
+  font-size: 13px; line-height: 1.55; border-color: var(--drawer-rule);
+}
+.modal-mask .edit-popup .detail-field .dl { font-size: 12px; width: 76px; opacity: .8; letter-spacing: normal; }
+.modal-mask .edit-popup .detail-field .dv { min-width: 0; word-break: normal; overflow-wrap: anywhere; }
+.modal-mask .edit-popup .detail-section {
+  font: 700 14px/1.5 var(--font-ui); letter-spacing: .03em; opacity: 1;
+  margin: 16px 0 4px; padding: 7px 10px;
+  border-left: 3px solid var(--accent); background: var(--drawer-tint);
+}
+.modal-mask .edit-popup .detail-section:first-child { margin-top: 0; }
+.drawer-content .pd-head { margin: 0 0 14px; overflow-wrap: anywhere; }
+.drawer-content .renew-head-line { flex-wrap: wrap; }
+.drawer-content .renew-head-line > span { white-space: normal; }
+.drawer-content .detail-field :is(input, .sb-trigger, .pd-mini) {
+  min-width: 0; height: 32px; font-size: 13px;
+}
+.drawer-content .detail-field > input { flex: 1; width: 0; }
+.drawer-content .detail-field .pd-mini { flex: none; }
+/* 半屏中编辑日期、账号等长内容时，将标签放在输入框上方。 */
+.drawer-content .detail-grid:has(input) .detail-field {
+  flex-wrap: wrap; align-content: start; padding: 6px 0; border-bottom: 0;
+}
+.drawer-content .detail-grid:has(input) .detail-field .dl { flex-basis: 100%; }
+@container (max-width: 495px) {
   .modal-mask .edit-popup .detail-grid { grid-template-columns: minmax(0,1fr); }
 }
 @keyframes drawer-slide-in {

@@ -1,5 +1,5 @@
 <template>
-  <div class="sb-wrap">
+  <div class="sb-wrap" @keydown="onKeydown">
     <button
       ref="triggerRef"
       type="button"
@@ -7,6 +7,8 @@
       :class="{ open, disabled }"
       :style="{ width }"
       :disabled="disabled"
+      :aria-expanded="open"
+      aria-haspopup="listbox"
       @click.stop="toggle"
     >
       <span class="sb-text">{{ selectedLabel }}</span>
@@ -14,7 +16,7 @@
         <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
     </button>
-    <div v-if="open" class="sb-panel" ref="panelRef" :style="panelStyle" @click.stop>
+    <div v-if="open" popover="manual" class="sb-panel" ref="panelRef" :style="panelStyle" @click.stop>
       <!-- 可搜索：输入关键字就地筛选 -->
       <div v-if="searchable" class="sb-search-wrap">
         <input
@@ -23,18 +25,22 @@
           class="sb-search"
           type="text"
           :placeholder="searchPlaceholder"
-          @keydown.esc.stop="open = false"
-          @keydown.enter.prevent="pickFirst"
+          @input="highlight = 0"
         />
       </div>
       <div v-if="!filteredOptions.length" class="sb-empty">{{ searchable && keyword ? '没有匹配项' : '无可选项' }}</div>
-      <div
-        v-for="(opt, i) in filteredOptions"
-        :key="i"
-        class="sb-option"
-        :class="{ active: opt.value === modelValue }"
-        @click="pick(opt)"
-      >{{ opt.label }}</div>
+      <div role="listbox">
+        <div
+          v-for="(opt, i) in filteredOptions"
+          :key="i"
+          class="sb-option"
+          role="option"
+          :aria-selected="opt.value === modelValue"
+          :class="{ active: opt.value === modelValue, highlighted: i === highlight }"
+          @mousedown.prevent
+          @click="pick(opt)"
+        >{{ opt.label }}</div>
+      </div>
     </div>
   </div>
 </template>
@@ -57,6 +63,7 @@ const emit = defineEmits(['update:modelValue', 'change'])
 const open = ref(false)
 const triggerRef = ref(null)
 const panelRef = ref(null)
+const highlight = ref(-1)
 const panelStyle = ref({})
 const keyword = ref('')
 const searchRef = ref(null)
@@ -77,40 +84,73 @@ function updatePos() {
   const el = triggerRef.value
   if (!el) return
   const r = el.getBoundingClientRect()
-  const count = (props.options || []).length
-  const panelH = Math.min(280, count * 30 + 8)
-  let top = r.bottom + 4
-  if (top + panelH > window.innerHeight) top = Math.max(4, r.top - panelH - 4)
+  const clip = el.closest('.drawer-content, .catalog')
+  if (clip) {
+    const bounds = clip.getBoundingClientRect()
+    if (r.bottom <= bounds.top || r.top >= bounds.bottom) { open.value = false; return }
+  }
+  const below = window.innerHeight - r.bottom - 8
+  const above = r.top - 8
+  const height = Math.min(280, (panelRef.value?.scrollHeight || 276) + 4)
+  const flip = below < height && above > below
+  const width = Math.min(Math.max(r.width, 120), window.innerWidth - 8)
   panelStyle.value = {
     position: 'fixed',
-    top: top + 'px',
-    left: r.left + 'px',
-    width: Math.max(r.width, 120) + 'px',
-    maxHeight: '280px',
+    ...(flip ? { bottom: window.innerHeight - r.top + 4 + 'px' } : { top: r.bottom + 4 + 'px' }),
+    left: Math.max(4, Math.min(r.left, window.innerWidth - width - 4)) + 'px',
+    width: width + 'px',
+    maxHeight: Math.min(280, Math.max(0, flip ? above : below)) + 'px',
   }
 }
 function toggle() {
   if (props.disabled) return
   if (open.value) { open.value = false; return }
-  updatePos()
   keyword.value = ''
   open.value = true
+  highlight.value = props.searchable ? 0 : filteredOptions.value.findIndex(o => o.value === props.modelValue)
+  updatePos()
   nextTick(() => {
+    if (!open.value || !panelRef.value) return
+    // 侧栏的滑入动画会改变 fixed 的定位基准。顶层浮窗始终使用视口坐标。
+    panelRef.value.showPopover()
     updatePos()
-    if (props.searchable && searchRef.value) searchRef.value.focus()
+    searchRef.value?.focus({ preventScroll: true })
+    showHighlighted()
   })
 }
-function pickFirst() {
-  if (filteredOptions.value.length) pick(filteredOptions.value[0])
+function showHighlighted() {
+  panelRef.value?.querySelector('.highlighted')?.scrollIntoView({ block: 'nearest' })
+}
+function onKeydown(event) {
+  if (event.isComposing) return
+  const key = event.key
+  if (key === 'Tab') { open.value = false; return }
+  const arrow = key === 'ArrowDown' || key === 'ArrowUp'
+  if (!arrow && !(open.value && (key === 'Escape' || key === 'Enter'))) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!open.value) { toggle(); return }
+  if (key === 'Escape') {
+    open.value = false
+    triggerRef.value?.focus({ preventScroll: true })
+  } else if (key === 'Enter') {
+    const option = filteredOptions.value[Math.max(0, highlight.value)]
+    if (option) pick(option)
+  } else {
+    const delta = key === 'ArrowDown' ? 1 : -1
+    highlight.value = Math.max(0, Math.min(filteredOptions.value.length - 1, highlight.value + delta))
+    nextTick(showHighlighted)
+  }
 }
 function pick(opt) {
   emit('update:modelValue', opt.value)
   emit('change', opt.value)
   open.value = false
+  triggerRef.value?.focus({ preventScroll: true })
 }
 function onDocClick(e) {
   if (!open.value) return
-  if (triggerRef.value && triggerRef.value.contains(e.target)) return
+  if (triggerRef.value?.contains(e.target) || panelRef.value?.contains(e.target)) return
   open.value = false
 }
 let scrollTick = null
@@ -132,12 +172,12 @@ function closeOnScroll(e) {
 }
 
 onMounted(() => {
-  document.addEventListener('click', onDocClick)
+  document.addEventListener('click', onDocClick, true)
   window.addEventListener('scroll', closeOnScroll, true)
   window.addEventListener('resize', closeOnScroll)
 })
 onUnmounted(() => {
-  document.removeEventListener('click', onDocClick)
+  document.removeEventListener('click', onDocClick, true)
   window.removeEventListener('scroll', closeOnScroll, true)
   window.removeEventListener('resize', closeOnScroll)
   if (scrollTick) { cancelAnimationFrame(scrollTick); scrollTick = null }
@@ -146,7 +186,7 @@ onUnmounted(() => {
 
 <style>
 /* 可搜索下拉：顶部输入框 */
-.sb-search-wrap { padding: 4px; border-bottom: 1px solid var(--border-color); }
+.sb-search-wrap { position: sticky; top: 0; padding: 4px; border-bottom: 1px solid var(--border-color); background: var(--bg-primary); }
 .sb-search {
   width: 100%; height: 26px; padding: 0 8px; box-sizing: border-box;
   border: 1px solid var(--border-color); background: var(--bg-secondary);
@@ -168,6 +208,7 @@ onUnmounted(() => {
 .sb-arrow { width: 18px; height: 18px; flex-shrink: 0; transition: transform var(--motion-duration-fast) var(--motion-easing-ease); }
 .sb-trigger.open .sb-arrow { transform: rotate(180deg); }
 .sb-panel {
+  inset: auto; padding: 0; margin: 0; box-sizing: border-box; overscroll-behavior: contain;
   z-index: 100000; background: var(--bg-primary); color: var(--text-primary);
   border: 2px solid var(--border-color); overflow-y: auto;
   scrollbar-width: none; box-shadow: 0 4px 16px rgba(0,0,0,0.25);
@@ -179,7 +220,8 @@ onUnmounted(() => {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   transition: background var(--motion-duration-fast), color var(--motion-duration-fast);
 }
-.sb-option:hover { background: var(--btn-hover-bg); color: var(--btn-hover-text); }
+.sb-option:hover, .sb-option.highlighted { background: var(--btn-hover-bg); color: var(--btn-hover-text); }
+.sb-panel:has(.sb-search-wrap) { scroll-padding-top: 36px; }
 .sb-option.active { font-weight: 700; }
 .sb-empty { padding: 6px 10px; opacity: 0.5; font-size: 12px; color: var(--text-primary); }
 </style>

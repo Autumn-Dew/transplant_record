@@ -82,9 +82,23 @@
           <div class="setting-row">
             <div class="setting-info">
               <span class="setting-label">界面音效</span>
-              <span class="setting-hint">点击与鼠标悬停时的提示音；关闭后完全静音</span>
+              <span class="setting-hint">控制点击、悬停和连点确认的全部提示音</span>
             </div>
-            <button class="tl-entry-btn" :class="{ active: soundOn }" @click="toggleSound">{{ soundOn ? '已开启' : '已关闭' }}</button>
+            <button class="tl-entry-btn" :aria-pressed="soundOn" :class="{ active: soundOn }" @click="toggleSound">{{ soundOn ? '已开启' : '已关闭' }}</button>
+          </div>
+          <div class="setting-row confirm-volume" data-sfx-overcharge>
+            <div class="setting-info">
+              <label class="setting-label" for="confirm-volume">连点确认音量</label>
+              <span class="setting-hint">{{ soundOn ? '仅调整四次点击确认的递进提示音' : '界面音效已关闭，开启后按此音量播放' }}</span>
+            </div>
+            <div class="volume-controls">
+              <input id="confirm-volume" type="range" min="0" max="100" step="1" :value="confirmVolume"
+                :aria-valuetext="confirmVolume + '%'" :style="{ '--level': confirmVolume + '%' }"
+                @input="adjustVolume($event.target.valueAsNumber)" />
+              <output for="confirm-volume">{{ confirmVolume }}%</output>
+              <button class="tl-entry-btn" :disabled="!soundOn || !confirmVolume || previewing"
+                title="依次播放四次确认音" @click="previewConfirmation">{{ previewing ? '试听中' : '试听' }}</button>
+            </div>
           </div>
 
           <!-- 关于：点按钮打开弹窗（版本号在按钮上就能看到，弹窗里是完整的应用与个人信息） -->
@@ -102,7 +116,7 @@
           <section class="settings-danger">
             <div class="settings-group-title">危险操作</div>
             <div class="settings-danger-actions">
-              <button class="quit-btn" @click="handleClearData" :style="clearStyle">
+              <button class="quit-btn" @click="handleClearData" data-sfx-overcharge :style="clearStyle">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2M10 11v6M14 11v6M5 6h14v14a2 2 0 012 2H7a2 2 0 01-2-2V6z"/></svg>
                 <span>{{ clearLabel }}</span>
               </button>
@@ -169,7 +183,7 @@
               <span class="setting-label">加载备份</span>
               <span class="setting-hint">从备份 JSON 还原全部数据（会覆盖当前数据，需连点 4 次确认）</span>
             </div>
-            <button class="tl-entry-btn" :style="restoreStyle" :title="restoreLabel" @click="pickRestore">{{ restoreLabel }}</button>
+            <button class="tl-entry-btn" data-sfx-overcharge :style="restoreStyle" :title="restoreLabel" @click="pickRestore">{{ restoreLabel }}</button>
             <input ref="restoreInput" type="file" accept="application/json,.json" hidden @change="onRestoreFile" />
           </div>
 
@@ -254,9 +268,18 @@
               <strong role="status">{{ healthRows.length ? healthRows.length + ' 个项目的进度与记录不一致' : '托管进度与执行记录一致' }}</strong>
               <p>只检查托管项目，已归档和已取消的项目不参与。校正时按执行记录更新完成次数和剩余次数，保留原始记录。</p>
             </div>
+            <div v-if="healthRows.length" class="health-tools">
+              <DrawerSearch v-model="healthQuery" label="搜索项目、游戏或服务" />
+              <select v-model="healthKind" aria-label="筛选进度差异">
+                <option value="">全部差异</option>
+                <option value="over">多记</option>
+                <option value="under">少记</option>
+              </select>
+            </div>
             <p class="health-empty" v-if="!healthRows.length">本次检查没有需要校正的项目。</p>
+            <p class="health-empty" v-else-if="!visibleHealth.length">没有匹配的项目</p>
             <div v-else class="health-list">
-              <article v-for="r in healthRows" :key="r.id" class="health-item">
+              <article v-for="r in visibleHealth" :key="r.id" class="health-item">
                 <div class="health-head">
                   <strong>{{ r.name }}</strong>
                   <span class="health-diff" :class="r.kind">{{ r.kind === 'over' ? '多记 ' + r.diff + ' 次' : '少记 ' + Math.abs(r.diff) + ' 次' }}</span>
@@ -271,9 +294,13 @@
               </article>
             </div>
           </div>
-          <footer class="drawer-foot" v-if="healthRows.length">
+          <footer class="drawer-foot" v-if="healthFiltered && healthRows.length">
+            <span>已筛选 {{ visibleHealth.length }} / {{ healthRows.length }} 个项目，可逐项校正</span>
+            <button class="tl-entry-btn" @click="clearHealthFilter">清除筛选</button>
+          </footer>
+          <footer class="drawer-foot" v-else-if="healthRows.length">
             <span>全部校正需连续点击 {{ CONFIRM_TIMES }} 次确认</span>
-            <button class="tl-entry-btn" :style="healthFixAllStyle" @click="fixAll">{{ healthFixAllLabel }}</button>
+            <button class="tl-entry-btn" data-sfx-overcharge :style="healthFixAllStyle" @click="fixAll">{{ healthFixAllLabel }}</button>
           </footer>
         </template>
       </section>
@@ -282,12 +309,13 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import DrawerSearch from '@/components/DrawerSearch.vue'
 import { useConfirmClick, CONFIRM_TIMES } from '@/composables/useConfirmClick.js'
 import UserGuide from '@/components/UserGuide.vue'
 import { useGlobalTheme } from '@/composables/useGlobalTheme.js'
 import { resetTime as readResetTime, writeResetTime } from '@/utils/date.js'
-import { isSoundEnabled, setSoundEnabled } from '@/utils/sound.js'
+import { isSoundEnabled, setSoundEnabled, getOverchargeVolume, setOverchargeVolume, previewConfirmationSounds } from '@/utils/sound.js'
 import { downloadSnapshot, restoreSnapshot, clearAllData } from '@/services/backupService.js'
 import { inspectHosts, applyRecordTruth } from '@/services/healthCheck.js'
 import { usePageEnter } from '@/composables/usePageEnter.js'
@@ -370,8 +398,29 @@ function usePresetResetTime(v) {
 
 // 界面音效总开关（点击 / 悬停 / 递增确认共用）
 const soundOn = ref(isSoundEnabled())
+const confirmVolume = ref(getOverchargeVolume())
+const previewing = ref(null)
+function stopPreview() {
+  previewing.value?.()
+  previewing.value = null
+}
+function previewConfirmation() {
+  if (!soundOn.value || !confirmVolume.value || previewing.value) return
+  previewing.value = previewConfirmationSounds(stopPreview)
+}
+onUnmounted(stopPreview)
+function adjustVolume(value) {
+  confirmVolume.value = setOverchargeVolume(value)
+  if (!confirmVolume.value) stopPreview()
+}
+function syncSoundSettings() {
+  stopPreview()
+  soundOn.value = isSoundEnabled()
+  confirmVolume.value = getOverchargeVolume()
+}
 function toggleSound() {
   soundOn.value = setSoundEnabled(!soundOn.value)
+  if (!soundOn.value) stopPreview()
 }
 
 // 个人标签：署名 / 水印统一用 data/app-info.js 的 APP_SIGN（价格表与日报都引用它）
@@ -429,6 +478,7 @@ async function onRestoreFile(e) {
       alert(`恢复失败：${reason}`)
       return
     }
+    syncSoundSettings()
     alert(`已恢复 ${result.restored} 项数据`)
   } catch (err) {
     alert(`恢复失败：${err && err.message ? err.message : err}`)
@@ -443,6 +493,7 @@ function handleClearData() {
   if (!clearCfm.trigger('clear-data')) return
   // 清除 localStorage 的 tr- 键 + Electron 六个数据文件，并把内存单例刷新回默认值
   clearAllData()
+  syncSoundSettings()
   alert('已清除本机全部数据')
 }
 
@@ -453,7 +504,20 @@ function quitApp() {
 // ── 数据体检：进度 ≠ 执行记录的项目，确认后按记录校正 ──
 // 只看不改：打开时现算一遍；校正后才重新体检一遍，没改动的不会出现在列表里。
 const healthRows = ref([])
+const healthQuery = ref('')
+const healthKind = ref('')
+const healthFiltered = computed(() => !!(healthKind.value || healthQuery.value.trim()))
+const visibleHealth = computed(() => {
+  const term = healthQuery.value.trim().toLowerCase()
+  return healthRows.value.filter(r => (!healthKind.value || healthKind.value === r.kind)
+    && [r.name, r.game, r.service].join(' ').toLowerCase().includes(term))
+})
+function clearHealthFilter() {
+  healthQuery.value = ''
+  healthKind.value = ''
+}
 function openHealth() {
+  clearHealthFilter()
   healthRows.value = inspectHosts()
   openDrawer('health')
 }
@@ -464,13 +528,14 @@ function fixOne(row) {
   refreshHealth()
 }
 const healthFixCfm = useConfirmClick()
+watch([healthQuery, healthKind], () => healthFixCfm.reset('health-all'))
 const healthFixAllLabel = computed(() => {
   const n = healthFixCfm.countOf('health-all') || 0
   return n === 0 ? '全部按记录校正' : `再点 ${CONFIRM_TIMES - n} 次确认`
 })
 const healthFixAllStyle = computed(() => healthFixCfm.styleOf('health-all'))
 function fixAll() {
-  if (!healthFixCfm.trigger('health-all')) return
+  if (healthFiltered.value || !healthFixCfm.trigger('health-all')) return
   applyRecordTruth([])
   refreshHealth()
 }
@@ -577,6 +642,24 @@ html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 
   border: 1px solid var(--rule-strong);
 }
 .settings-page .setting-time-input::-webkit-calendar-picker-indicator { opacity: .7; cursor: pointer; }
+.confirm-volume { flex-wrap: wrap; }
+.volume-controls { display: flex; flex: 1 1 210px; gap: 8px; align-items: center; min-width: 0; }
+.volume-controls output { flex: 0 0 4ch; text-align: right; font: 700 13px/1 var(--font-mono); }
+.volume-controls input {
+  appearance: none; flex: 1; width: 100%; min-width: 90px; height: 28px;
+  cursor: pointer; margin: 0; padding: 0; border: 0; background: transparent;
+}
+.volume-controls input::-webkit-slider-runnable-track {
+  height: 6px; background: linear-gradient(to right, var(--accent) var(--level), var(--rule-strong) var(--level));
+}
+.volume-controls input::-webkit-slider-thumb {
+  appearance: none; height: 16px; width: 13px; margin-top: -5px;
+  background: var(--accent); border: 1px solid var(--text-primary); clip-path: var(--rotation-thumb, none);
+}
+.volume-controls input:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+.settings-page .volume-controls .tl-entry-btn { flex: 0 0 72px; padding: 0 6px; }
+.volume-controls button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 920px) { .volume-controls { flex: none; width: 100%; } }
 
 /* 设置抽屉共用页头、独立滚动区和底栏。留出桌面窗口标题栏。 */
 .settings-mask {
@@ -591,14 +674,14 @@ html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 
 .settings-mask .edit-popup.settings-drawer::before { content: none; }
 .drawer-head, .drawer-foot {
   display: flex; flex: none; align-items: center; justify-content: space-between;
-  gap: 12px; padding: 14px 22px; background: var(--bg-secondary);
+  gap: 12px; padding: 12px var(--drawer-pad); background: var(--bg-secondary);
 }
-.drawer-head { border-bottom: 1px solid var(--border-color); }
-.drawer-head h3 { margin: 0; font-size: 17px; }
+.drawer-head { min-height: 60px; border-bottom: 1px solid var(--drawer-rule); }
+.drawer-head h3 { margin: 0; font-size: 18px; }
 .drawer-head .cancel-btn { flex: none; min-width: 76px; }
-.drawer-foot { font-size: 12px; line-height: 1.6; border-top: 1px solid var(--border-color); }
-.drawer-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; padding: 20px 22px; }
-.drawer-body h4 { margin: 22px 0 0; padding-bottom: 9px; border-bottom: 2px solid var(--border-color); }
+.drawer-foot { font-size: 12px; line-height: 1.6; border-top: 1px solid var(--drawer-rule); flex-wrap: wrap; }
+.drawer-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; padding: 16px var(--drawer-pad); }
+.drawer-body h4 { margin: 18px 0 4px; padding: 7px 10px; border-left: 3px solid var(--accent); background: var(--drawer-tint); }
 .drawer-facts {
   display: grid; grid-template-columns: 88px minmax(0,1fr); margin: 0;
   font-size: 13px; line-height: 1.65;
@@ -611,11 +694,13 @@ html[data-theme] .settings-page .setting-static { font-size: 12px; line-height: 
 .about-repo { gap: 12px; justify-content: space-between; font: 12px/1.6 var(--font-mono); }
 .about-repo span { min-width: 0; user-select: text; }
 .about-repo button { min-width: 72px; justify-content: center; }
-.health-summary { background: var(--bg-secondary); padding: 14px 16px; border-left: 4px solid var(--text-primary); }
+.health-summary { background: var(--drawer-tint); padding: 14px 16px; border-left: 3px solid var(--accent); }
 .health-summary strong { font-size: 15px; }
 .health-summary p, .health-empty, .about-intro { margin: 8px 0 0; font-size: 13px; line-height: 1.7; }
 .health-empty { padding: 24px 0; text-align: center; }
-.health-item { padding: 18px 0; border-bottom: 1px solid var(--border-color); }
+.health-tools { display: flex; gap: 8px; position: sticky; top: -16px; padding: 12px 0; background: var(--bg-primary); z-index: 1; }
+.health-tools select { background: var(--surface-raised); color: var(--text-primary); border: 1px solid var(--drawer-rule); font: inherit; font-size: 13px; padding: 0 8px; }
+.health-item { padding: 16px 0; border-bottom: 1px solid var(--drawer-rule); }
 .health-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
 .health-head strong { font-size: 15px; overflow-wrap: anywhere; }
 .health-diff { flex: none; font-weight: 800; font-size: 13px; }

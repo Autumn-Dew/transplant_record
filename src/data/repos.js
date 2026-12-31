@@ -87,7 +87,8 @@ function createCollectionRepo({ key, ipcLoad, ipcSave, normalize, changeEvent })
   }
 
   function add(record) {
-    state.value = normalize([record, ...state.value])
+    // 沿用已保存的顺序（包括手动排列的蓝图），新增项只追加到末尾。
+    state.value = normalize([...state.value, record])
     persist()
     return record
   }

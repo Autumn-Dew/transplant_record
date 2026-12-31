@@ -302,6 +302,18 @@ async function main() {
   // 编辑态：托管周期可直接修改（开始日 / 结束日 / 天数）
   check('编辑按钮可用', await clickBtn('编辑'))
   await sleep(400)
+  check('详情下拉项贴近触发框，Esc 收起菜单并保留编辑状态', await js(`(async () => {
+    const trigger = document.querySelector('.pd-editing .sb-trigger')
+    if (!trigger) return false
+    trigger.click()
+    await new Promise(resolve => setTimeout(resolve, 200))
+    const box = trigger.getBoundingClientRect()
+    const menu = document.querySelector('.pd-editing .sb-panel')?.getBoundingClientRect()
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true }))
+    await Promise.resolve()
+    return !!menu && Math.abs(menu.left - box.left) < 2 && menu.right <= innerWidth &&
+      !!document.querySelector('.pd-editing') && !document.querySelector('.pd-editing .sb-panel')
+  })()`))
   check('编辑态可直接修改托管周期', await js(`(() => {
     const fields = [...document.querySelectorAll('.edit-popup .detail-field')]
     const hasInput = label => fields.some(f => {
@@ -483,7 +495,7 @@ async function main() {
   check('改副本不影响原蓝图（原记录数量与名称保持）', await js(`(() => {
     const list = JSON.parse(localStorage.getItem('tr-blueprints') || '[]')
     const renamed = list.filter(r => r.name === '副本改名测试').length
-    return renamed === 1 && list.length === ${bpBefore + 1}
+    return renamed === 1 && list.length === ${bpBefore + 1} && list.at(-1).name === '副本改名测试'
   })()`))
   await shot('05d-blueprint-copy')
 
@@ -595,8 +607,8 @@ async function main() {
     }
   })()`)
   check('按钮管理窗口打开，标题是「按钮管理」', btnManager.open && btnManager.title === '按钮管理', btnManager)
-  check('按钮管理：每个按钮一行，带「编辑」「删除」',
-    btnManager.items >= 1 && btnManager.rowButtons.every(b => b.includes('编辑') && b.includes('删除')), btnManager)
+  check('按钮管理：每个按钮一行，带「编辑」「建副本」「删除」',
+    btnManager.items >= 1 && btnManager.rowButtons.every(b => b.includes('编辑') && b.includes('建副本') && b.includes('删除')), btnManager)
   check('按钮管理窗口里每个变量都带说明',
     btnManager.cells >= 12 && btnManager.allHaveLabel, btnManager)
   const btnActions = await js(`(() => {
@@ -627,7 +639,16 @@ async function main() {
     const it = document.querySelector('.sc-btn-manage-item')
     if (!it) return null
     const edit = [...it.querySelectorAll('button')].find(x => (x.textContent || '').trim() === '编辑')
-    if (edit) edit.click()
+    if (!edit) return null
+    const confirm = window.confirm
+    try {
+      let asked = false
+      window.confirm = () => { asked = true; return false }
+      edit.click()
+      if (!asked) return null
+      window.confirm = () => true
+      edit.click()
+    } finally { window.confirm = confirm }
     return (it.querySelector('.sc-manage-name') || {}).textContent || ''
   })()`)
   await sleep(350)
@@ -674,7 +695,11 @@ async function main() {
     const it = items.find(x => ((x.querySelector('.sc-manage-name') || {}).textContent || '').trim() === '冒烟按钮')
     if (!it) return null
     const del = [...it.querySelectorAll('button')].find(x => (x.textContent || '').trim() === '删除')
-    if (del) del.click()
+    const confirm = window.confirm
+    try {
+      window.confirm = () => true
+      if (del) del.click()
+    } finally { window.confirm = confirm }
     return true
   })()`)
   await sleep(450)
@@ -779,7 +804,7 @@ async function main() {
   check('使用说明抽屉占右半屏', await isHalfDrawer('.guide-popup') === true)
   check('使用说明显示操作步骤和应用版本', await js(`(() => {
     const guide = document.querySelector('.guide-popup')
-    return guide?.querySelectorAll('.guide-steps li').length === 4 &&
+    return guide?.querySelectorAll('.guide-steps li').length === 5 && guide.innerText.includes('连点确认音量') &&
       guide.querySelector('.drawer-foot').textContent.includes(${JSON.stringify('v' + require('../package.json').version)})
   })()`) === true)
   await shot('11a-settings-guide')

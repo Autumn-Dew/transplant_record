@@ -132,8 +132,14 @@
       <div class="look-scroll">
         <h4>{{ currentGameName }} · 价格表皮肤</h4>
         <p class="pr-skin-hint">皮肤选择和背景图按游戏保存。编辑或删除同一款皮肤会影响所有使用它的游戏。</p>
+        <div class="pr-skin-search">
+          <DrawerSearch v-model="skinQuery" label="搜索皮肤名称" />
+          <button v-for="tone in ['全部','浅色','暗色','已导入']" :key="tone" :aria-pressed="skinFilter === tone"
+            @click="skinFilter = tone">{{ tone }}</button>
+        </div>
+        <p v-if="!filteredLooks.length" class="pr-skin-hint">没有符合条件的皮肤</p>
         <div class="pr-skin-list">
-          <div v-for="o in lookOptions" :key="o.id" class="pr-skin-cell">
+          <div v-for="o in filteredLooks" :key="o.id" class="pr-skin-cell">
             <button class="pr-skin-item" :class="{ active: priceTheme === o.id }"
               :aria-pressed="priceTheme === o.id" @click="setTheme(o.id)">
               <span class="pr-sample" :class="{ cards: o.base === 'endfield' }" aria-hidden="true">
@@ -165,13 +171,17 @@
     </AppearancePanel>
 
     <!-- 价目文案：按当前价格表生成，可直接改，改完复制 -->
-    <div class="modal-mask" v-if="textPanelOpen" @click.self="textPanelOpen = false">
+    <div class="modal-mask" v-if="textPanelOpen" @click.self="closeCopyText" @keydown.esc.stop="!$event.isComposing && closeCopyText()">
       <div class="edit-popup pd-popup ct-popup">
         <h4>价目文案</h4>
-        <p class="ct-hint">按「{{ currentGameName || '当前游戏' }}」的价格表生成；可以直接改，改完点「复制」带走。</p>
-        <textarea class="ct-text" v-model="copyDraft" spellcheck="false"></textarea>
+        <div class="drawer-content">
+          <p class="ct-hint">{{ currentGameName || '当前游戏' }} · {{ copyDraft.length }} 字　编辑后按 Ctrl + Enter 复制</p>
+          <textarea ref="copyInput" class="ct-text" v-model="copyDraft" aria-label="价目文案" spellcheck="false"
+            @input="copied = false" @keydown.ctrl.enter.prevent="!$event.isComposing && !$event.repeat && doCopyText()"></textarea>
+        </div>
         <div class="edit-actions">
-          <button class="cancel-btn" @click="textPanelOpen = false">关闭</button>
+          <button class="cancel-btn" @click="closeCopyText">关闭</button>
+          <button v-if="copyUndo !== null" class="cancel-btn" @click="copyDraft = copyUndo; copyUndo = null; copied = false">撤销重新生成</button>
           <button class="cancel-btn" @click="rebuildCopyText">重新生成</button>
           <button class="save-btn" @click="doCopyText">{{ copied ? '已复制' : '复制' }}</button>
         </div>
@@ -183,6 +193,7 @@
 <script setup>
 import { useCanvasAppearance } from '@/composables/useCanvasAppearance.js'
 import AppearancePanel from '@/components/AppearancePanel.vue'
+import DrawerSearch from '@/components/DrawerSearch.vue'
 import BatchGuideButton from '@/components/BatchGuideButton.vue'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import html2canvas from 'html2canvas'
@@ -286,18 +297,29 @@ const lookLabel = computed(() => {
   if (activeSkin.value) return activeSkin.value.name
   return priceTheme.value === 'endfield' ? '终末地风格' : '原版'
 })
-function openSkinPanel() { skinPanelOpen.value = true }
+const skinQuery = ref('')
+const skinFilter = ref('全部')
+function openSkinPanel() {
+  skinQuery.value = ''
+  skinFilter.value = '全部'
+  skinPanelOpen.value = true
+}
 
 // 内置项固定（原版 / 终末地），只有导入的皮肤能删
 const lookOptions = computed(() => [
   { id: 'classic', label: '原版', base: 'classic', hint: '白底表格 / 分类排列 / 三列对照', builtin: true },
   ...BUILTIN_PRICE_SKINS.map(k => ({
-    id: k.id, label: k.name, base: k.base, hint: k.hint || '', builtin: true,
+    id: k.id, label: k.name, base: k.base, tone: k.tone, hint: k.hint || '', builtin: true,
   })),
   ...customSkins.value.map(k => ({
-    id: 'skin-' + k.id, label: k.name, base: k.base, hint: '导入的皮肤', builtin: false, skinId: k.id,
+    id: 'skin-' + k.id, label: k.name, base: k.base, tone: k.tone, hint: '导入的皮肤', builtin: false, skinId: k.id,
   })),
 ])
+const filteredLooks = computed(() => lookOptions.value.filter(item => {
+  if (!item.label.toLowerCase().includes(skinQuery.value.trim().toLowerCase())) return false
+  if (skinFilter.value === '已导入') return !item.builtin
+  return skinFilter.value === '全部' || skinFilter.value === (item.tone === 'dark' ? '暗色' : '浅色')
+}))
 
 function importSkin() {
   const input = document.createElement('input')
@@ -322,6 +344,8 @@ async function importFile(file) {
 async function applyPackage(raw, example = false) {
   const res = parsePriceSkinPackage(raw)
   if (!res.ok) { flashSkin('皮肤包有问题：' + res.error); return }
+  skinQuery.value = ''
+  skinFilter.value = '全部'
   const existing = example && customSkins.value.find(k =>
     k.theme?.css === res.skin.theme?.css && k.background?.css === res.skin.background?.css)
   const skin = existing || res.skin
@@ -399,6 +423,17 @@ const { getGame } = usePrices()
 // ── 价目文案：把当前价格表拼成一段可以直接发出去的文本 ──
 const textPanelOpen = ref(false)
 const copyDraft = ref('')
+const copyInput = ref(null)
+const copyUndo = ref(null)
+// 只在本次会话内按游戏暂存，价格源数据变化时重新生成。
+const editedCopies = new Map()
+let copySource = ''
+let copyGame = ''
+function closeCopyText() {
+  if (copyDraft.value !== copySource) editedCopies.set(copyGame, { source: copySource, text: copyDraft.value })
+  else editedCopies.delete(copyGame)
+  textPanelOpen.value = false
+}
 const copied = ref(false)
 let copiedTimer = null
 
@@ -432,12 +467,19 @@ function buildPriceText() {
 }
 
 function openCopyText() {
-  copyDraft.value = buildPriceText()
+  copyGame = game.value
+  copySource = buildPriceText()
+  const saved = editedCopies.get(copyGame)
+  copyDraft.value = saved?.source === copySource ? saved.text : copySource
+  copyUndo.value = null
   copied.value = false
   textPanelOpen.value = true
+  nextTick(() => copyInput.value?.focus())
 }
 function rebuildCopyText() {
-  copyDraft.value = buildPriceText()
+  copySource = buildPriceText()
+  if (copyDraft.value !== copySource) copyUndo.value = copyDraft.value
+  copyDraft.value = copySource
   copied.value = false
 }
 async function doCopyText() {
@@ -608,13 +650,19 @@ async function exportImage(toClipboard = false) {
 
 <style scoped>
 /* ── 价目文案弹窗 ── */
-.ct-popup { display: flex; flex-direction: column; }
-.ct-hint { font-size: 11px; opacity: 0.55; line-height: 1.6; margin: 4px 0 10px; }
+.ct-popup .drawer-content { display: flex; flex-direction: column; }
+.pr-skin-search { display: flex; align-items: center; gap: 6px; margin: 12px 0; }
+.pr-skin-search button {
+  height: 34px; padding: 0 11px; border: 1px solid var(--drawer-rule);
+  background: var(--bg-secondary); color: inherit; cursor: pointer; font-size: 12px;
+}
+.pr-skin-search button[aria-pressed=true], .pr-skin-search button:hover { color: var(--btn-hover-text); background: var(--btn-hover-bg); }
+.ct-hint { font-size: 13px; opacity: .8; line-height: 1.6; margin: 0 0 12px; }
 .ct-text {
-  flex: 1; min-height: 300px; resize: vertical;
-  border: 2px solid var(--border-color); background: var(--bg-secondary);
-  color: var(--text-primary); font-family: var(--pr-font-mono, var(--font-mono)); font-size: 12px;
-  line-height: 1.8; padding: 10px 12px;
+  flex: 1; min-height: 180px; resize: none; scrollbar-width: thin;
+  border: 1px solid var(--drawer-rule); background: var(--bg-secondary);
+  color: var(--text-primary); font-family: var(--pr-font-mono, var(--font-mono)); font-size: 14px;
+  line-height: 1.8; padding: 12px 14px;
 }
 .ct-text:focus { outline: none; border-color: var(--btn-hover-bg); }
 /* 导出区域：完全按原站布局与样式（白色系） */

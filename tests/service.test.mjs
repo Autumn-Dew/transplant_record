@@ -41,6 +41,18 @@ function makeHosting(overrides = {}) {
   })
 }
 
+test('项目按添加顺序追加，执行明细按确认顺序追加，更新和重载不改变位置', () => {
+  reset()
+  const [a, b] = ['1', '2'].map(service => svc.createProject({ game: 'ak', service, status: 1 }))
+  svc.updateProject(a.id, { note: '补充备注' })
+  assert.equal(svc.confirmExecution(b.id).ok, true)
+  assert.equal(svc.confirmExecution(a.id).ok, true)
+  projectsRepo.reload()
+  completionsRepo.reload()
+  assert.deepEqual(projectsRepo.plain().map(p => p.id), [a.id, b.id])
+  assert.deepEqual(completionsRepo.plain().map(c => c.projectId), [b.id, a.id])
+})
+
 test('单次项目：创建 → 待执行 → 确认完成 → 生成独立执行记录', () => {
   reset()
   const p = svc.createProject({ account: '13900139000', game: 'ak', service: '主线推图', status: 1, totalFee: 15 })

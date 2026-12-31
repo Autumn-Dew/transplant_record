@@ -112,21 +112,23 @@
 
     <!-- ══ 设置抽屉：只有信誉链接与联系方式 ══ -->
     <div class="modal-mask" v-if="settingsOpen" @click.self="settingsOpen = false">
-      <div class="edit-popup pd-popup sc-drawer">
+      <div class="edit-popup pd-popup sc-drawer" @keydown.esc="closeSettings">
         <h4>话术设置</h4>
-        <p class="detail-section">基础信息</p>
-        <div class="sc-form">
-          <div class="sc-field is-wide">
-            <label>信誉链接</label>
-            <input v-model="link" class="sc-link-inp" placeholder="http://t.cn/…" title="模板里的 {link} 会填这个" @change="saveLink" />
-          </div>
-          <div class="sc-field">
-            <label>QQ</label>
-            <input v-model="contact.qq" class="sc-input" placeholder="123456" title="模板里的 {qq}" @change="saveContact" />
-          </div>
-          <div class="sc-field">
-            <label>微信</label>
-            <input v-model="contact.wechat" class="sc-input" placeholder="your_wechat" title="模板里的 {wechat}" @change="saveContact" />
+        <div class="drawer-content">
+          <p class="detail-section">基础信息</p>
+          <div class="sc-form">
+            <div class="sc-field is-wide">
+              <label>信誉链接</label>
+              <input ref="linkRef" v-model="link" class="sc-link-inp" placeholder="http://t.cn/…" title="模板里的 {link} 会填这个" @change="saveLink" />
+            </div>
+            <div class="sc-field">
+              <label>QQ</label>
+              <input v-model="contact.qq" class="sc-input" placeholder="123456" title="模板里的 {qq}" @change="saveContact" />
+            </div>
+            <div class="sc-field">
+              <label>微信</label>
+              <input v-model="contact.wechat" class="sc-input" placeholder="your_wechat" title="模板里的 {wechat}" @change="saveContact" />
+            </div>
           </div>
         </div>
         <div class="edit-actions">
@@ -137,20 +139,23 @@
 
     <!-- 变量选择：点一下插到模板光标处 -->
     <div class="modal-mask" v-if="varPickerOpen" @click.self="varPickerOpen = false">
-      <div class="edit-popup pd-popup sc-var-popup">
+      <div class="edit-popup pd-popup sc-var-popup" @keydown.esc="!$event.isComposing && (varPickerOpen = false)">
         <h4>插入变量</h4>
-        <p class="sc-var-title">点一下插到模板的光标处</p>
-        <div class="sc-var-grid">
-          <button
-            v-for="v in SCRIPT_VARS"
-            :key="v.key"
-            class="sc-var-cell"
-            :title="'例：' + v.sample"
-            @click="insertVar(v)"
-          >
-            <code class="sc-var-code">{{ '{' + v.key + '}' }}</code>
-            <span class="sc-var-label">{{ v.label }}</span>
-          </button>
+        <div class="drawer-content">
+          <DrawerSearch ref="varSearch" v-model="varQuery" label="搜索变量名或用途" @submit="matchedVars.length && insertVar(matchedVars[0])" />
+          <p class="sc-var-title">{{ matchedVars.length ? '点击插入到光标处，回车插入首项' : '没有匹配的变量' }}</p>
+          <div class="sc-var-grid">
+            <button
+              v-for="v in matchedVars"
+              :key="v.key"
+              class="sc-var-cell"
+              :title="'例：' + v.sample"
+              @click="insertVar(v)"
+            >
+              <code class="sc-var-code">{{ '{' + v.key + '}' }}</code>
+              <span class="sc-var-label">{{ v.label }}</span>
+            </button>
+          </div>
         </div>
         <div class="edit-actions">
           <button class="cancel-btn" @click="varPickerOpen = false">关闭</button>
@@ -159,61 +164,63 @@
     </div>
 
     <!-- 按钮管理：列表（编辑 / 删除）+ 下方新建或编辑当前按钮 -->
-    <div class="modal-mask" v-if="btnManagerOpen" @click.self="btnManagerOpen = false">
-      <div class="edit-popup pd-popup sc-btn-popup">
+    <div class="modal-mask" v-if="btnManagerOpen" @click.self="closeBtnManager">
+      <div class="edit-popup pd-popup sc-btn-popup" @keydown.esc="!$event.isComposing && closeBtnManager()"
+        @keydown.ctrl.enter="!$event.isComposing && !$event.repeat && saveButton($event)">
         <h4>按钮管理</h4>
+        <div class="drawer-content">
 
-        <div class="sc-btn-manage-list" v-if="buttons.length">
-          <div
-            v-for="b in buttons"
-            :key="b.id"
-            class="sc-btn-manage-item"
-            :class="{ active: btnDraft.id === b.id }"
-          >
-            <button class="sc-manage-name" :title="b.body" @click="editButton(b)">{{ b.title }}</button>
-            <span class="sc-manage-actions">
-              <button class="sc-btn-sm" @click="editButton(b)">编辑</button>
-              <button class="sc-btn-sm is-danger" @click="removeButton(b)">删除</button>
-            </span>
+          <div class="sc-manage-tools" v-if="buttons.length">
+            <DrawerSearch v-model="btnQuery" label="搜索按钮名称或文本" @submit="matchedButtons.length && editButton(matchedButtons[0])" />
+            <button class="sc-btn-sm" @click="editButton()">＋ 新建</button>
           </div>
+          <div class="sc-btn-manage-list" v-if="matchedButtons.length">
+            <div
+              v-for="b in matchedButtons"
+              :key="b.id"
+              class="sc-btn-manage-item"
+              :class="{ active: btnDraft.id === b.id }"
+            >
+              <button class="sc-manage-name" :title="b.body" @click="editButton(b)">{{ b.title }}</button>
+              <span class="sc-manage-actions">
+                <button class="sc-btn-sm" @click="editButton(b)">编辑</button>
+                <button class="sc-btn-sm" @click="editButton(b, true)">建副本</button>
+                <button class="sc-btn-sm is-danger" @click="removeButton(b)">删除</button>
+              </span>
+            </div>
+          </div>
+          <p class="sc-empty-hint" v-else-if="buttons.length">没有匹配的按钮</p>
+
+          <p class="detail-section">{{ btnDraft.id ? '编辑按钮' : '新建按钮' }}</p>
+
+          <div class="sc-field">
+            <label>名称</label>
+            <input ref="btnNameRef" v-model="btnDraft.title" class="sc-input" maxlength="40" placeholder="按钮上显示的字，例如：开场" />
+          </div>
+
+          <div class="sc-field is-body">
+            <label>文本</label>
+            <textarea ref="btnTextRef" v-model="btnDraft.body" class="sc-textarea sc-btn-textarea"
+              spellcheck="false" placeholder="可插入下方变量，例如「你好，我是{sign}」"></textarea>
+          </div>
+          <p class="sc-var-title">插入变量</p>
+          <div class="sc-var-grid">
+            <button
+              v-for="v in SCRIPT_VARS"
+              :key="'b-' + v.key"
+              class="sc-var-cell"
+              :title="'例：' + v.sample"
+              @click="appendVarToButton(v)"
+            >
+              <code class="sc-var-code">{{ '{' + v.key + '}' }}</code>
+              <span class="sc-var-label">{{ v.label }}</span>
+            </button>
+          </div>
+
         </div>
-        <p class="sc-empty-hint" v-else>还没有快捷按钮 —— 在下面新建一个。</p>
-
-        <p class="sc-var-title">{{ btnDraft.id ? '编辑：' + btnDraft.title : '新建按钮' }}</p>
-
-        <div class="sc-field">
-          <label>名称</label>
-          <input v-model="btnDraft.title" class="sc-input" maxlength="40" placeholder="按钮上显示的字，例如：开场" />
-        </div>
-
-        <p class="sc-var-title">可用变量 —— 点一下插到下面的文本框</p>
-        <div class="sc-var-grid">
-          <button
-            v-for="v in SCRIPT_VARS"
-            :key="'b-' + v.key"
-            class="sc-var-cell"
-            :title="'例：' + v.sample"
-            @click="appendVarToButton(v)"
-          >
-            <code class="sc-var-code">{{ '{' + v.key + '}' }}</code>
-            <span class="sc-var-label">{{ v.label }}</span>
-          </button>
-        </div>
-
-        <div class="sc-field is-body">
-          <label>文本</label>
-          <textarea
-            ref="btnTextRef"
-            v-model="btnDraft.body"
-            class="sc-textarea sc-btn-textarea"
-            spellcheck="false"
-            placeholder="点一下插进模板的文本，可以带变量，例如：，板板好这里{sign}～"
-          ></textarea>
-        </div>
-
         <div class="edit-actions">
-          <button class="cancel-btn" @click="btnManagerOpen = false">关闭</button>
-          <button class="save-btn" @click="saveButton">{{ btnDraft.id ? '保存修改' : '新建按钮' }}</button>
+          <button class="cancel-btn" @click="closeBtnManager">关闭</button>
+          <button class="save-btn" title="Ctrl + Enter" :disabled="!btnDraft.title.trim() && !btnDraft.body.trim()" @click="saveButton">{{ btnDraft.id ? '保存修改' : '新建按钮' }}</button>
         </div>
       </div>
     </div>
@@ -222,6 +229,7 @@
 
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue'
+import DrawerSearch from '@/components/DrawerSearch.vue'
 import { gamesRepo } from '@/data/repos.js'
 import { priceKeyOf } from '@/domain/games.js'
 import { usePrices } from '@/composables/usePrices.js'
@@ -398,17 +406,43 @@ const buttons = ref(readButtons())
 const btnManagerOpen = ref(false)
 const btnDraft = ref({ id: '', title: '', body: '' })
 const btnTextRef = ref(null)
+const btnNameRef = ref(null)
+const btnQuery = ref('')
+const matchedButtons = computed(() => buttons.value.filter(b =>
+  [b.title, b.body].join(' ').toLowerCase().includes(btnQuery.value.trim().toLowerCase())
+))
 
 function openBtnManager() {
+  btnQuery.value = ''
   btnDraft.value = { id: '', title: '', body: '' }
   btnManagerOpen.value = true
+  nextTick(() => btnNameRef.value?.focus())
 }
-/** 列表里点「编辑」或点名称：载入到下面的表单 */
-function editButton(b) {
-  if (!b) return
-  btnDraft.value = { id: b.id, title: b.title, body: b.body }
+function canDiscardButton() {
+  const { id, title, body } = btnDraft.value
+  const saved = buttons.value.find(b => b.id === id)
+  return (title === (saved?.title || '') && body === (saved?.body || ''))
+    || window.confirm('按钮内容尚未保存，放弃本次修改？')
 }
-function saveButton() {
+function closeBtnManager() {
+  if (canDiscardButton()) btnManagerOpen.value = false
+}
+function editButton(b, duplicate = false) {
+  if (!b || duplicate || b.id !== btnDraft.value.id) {
+    if (!canDiscardButton()) return
+    btnDraft.value = {
+      id: duplicate ? '' : b?.id || '',
+      title: duplicate ? b.title.slice(0, 37) + ' 副本' : b?.title || '',
+      body: b?.body || '',
+    }
+  }
+  nextTick(() => {
+    btnNameRef.value?.focus()
+    btnNameRef.value?.select()
+  })
+}
+function saveButton(event) {
+  event.preventDefault()
   const next = normalizeButton(btnDraft.value)
   if (!next) { flash('名称和文本至少填一个'); return }
   const list = buttons.value.slice()
@@ -416,12 +450,13 @@ function saveButton() {
   if (i >= 0) list[i] = next
   else list.push(next)
   buttons.value = writeButtons(list)
+  btnQuery.value = ''
   // 留在管理窗口里，表单回到「新建」状态
   btnDraft.value = { id: '', title: '', body: '' }
   flash((i >= 0 ? '已更新按钮「' : '已新建按钮「') + next.title + '」')
 }
 function removeButton(b) {
-  if (!b) return
+  if (!b || !window.confirm('确定删除快捷按钮「' + b.title + '」？')) return
   buttons.value = writeButtons(buttons.value.filter(x => x.id !== b.id))
   if (btnDraft.value.id === b.id) btnDraft.value = { id: '', title: '', body: '' }
   flash('已删除按钮「' + b.title + '」')
@@ -455,7 +490,16 @@ function insertButton(b) {
 // ── 插入变量 ──
 const varPickerOpen = ref(false)
 const tplRef = ref(null)
-function openVarPicker() { varPickerOpen.value = true }
+const varQuery = ref('')
+const varSearch = ref(null)
+const matchedVars = computed(() => SCRIPT_VARS.filter(v =>
+  ('{' + v.key + '} ' + v.label).toLowerCase().includes(varQuery.value.trim().toLowerCase())
+))
+function openVarPicker() {
+  varQuery.value = ''
+  varPickerOpen.value = true
+  nextTick(() => varSearch.value?.focus())
+}
 async function insertVar(v) {
   varPickerOpen.value = false
   const token = '{' + v.key + '}'
@@ -474,6 +518,13 @@ async function insertVar(v) {
 
 // ── 设置（只有两项） ──
 const settingsOpen = ref(false)
+const linkRef = ref(null)
+watch(settingsOpen, open => { if (open) nextTick(() => linkRef.value?.focus()) })
+function closeSettings(event) {
+  if (event.isComposing) return
+  event.target.blur()
+  settingsOpen.value = false
+}
 function saveLink() {
   link.value = writeScriptLink(link.value)
   flash('信誉链接已保存')
@@ -532,7 +583,7 @@ function saveContact() {
 }
 .sc-side .sc-game-tabs { max-height: 128px; overflow-y: auto; scrollbar-width: thin; }
 .sc-side .sc-side-body { scrollbar-width: thin; min-height: 0; }
-.sc-side .sc-cat-label { font-size: 13px; opacity: 1; }
+.sc-side .sc-cat-label { font-size: 13px; opacity: 1; position: sticky; top: 0; z-index: 1; background: var(--surface-raised); }
 .sc-side .sc-proj-btn { min-height: 32px; max-width: 100%; overflow-wrap: anywhere; }
 .sc-side-body { padding: 10px 12px 12px; overflow-y: auto; flex: 1; }
 .sc-cat-row { margin-bottom: 12px; }
@@ -651,6 +702,8 @@ function saveContact() {
 .sc-qbtn.is-add { border-style: dashed; opacity: 0.85; }
 
 /* ── 按钮管理列表 ── */
+.sc-manage-tools { display: flex; gap: 8px; margin-bottom: 10px; }
+.sc-btn-popup .sc-field.is-body { margin-top: 12px; }
 .sc-btn-manage-list {
   display: flex; flex-direction: column; gap: 4px;
   max-height: 26vh; overflow-y: auto;
@@ -682,7 +735,7 @@ function saveContact() {
   border: 1px solid var(--border-color, rgba(0, 0, 0, 0.2));
   background: var(--surface-raised); color: inherit;
 }
-/* 快捷按钮弹窗：变量在文本上面，按钮两项一排 */
+/* 快捷按钮弹窗 */
 .sc-btn-popup .sc-var-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sc-btn-popup .sc-var-cell { padding: 5px 8px; }
 .sc-btn-popup .edit-actions { display: flex; gap: 10px; }

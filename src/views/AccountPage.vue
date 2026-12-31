@@ -36,6 +36,7 @@
         </span>
         <span class="sort-caption">排序</span>
         <span class="view-tabs" role="group" aria-label="记录排序">
+          <button class="tl-entry-btn" :aria-pressed="sortMode === 'default'" :class="{ active: sortMode === 'default' }" @click="setSortMode('default')" title="保留列表顺序，新项目排在末尾">默认</button>
           <button class="tl-entry-btn" :aria-pressed="sortMode === 'hosting'" :class="{ active: sortMode === 'hosting' }" @click="setSortMode('hosting')">托管</button>
           <button class="tl-entry-btn" :aria-pressed="sortMode === 'time'" :class="{ active: sortMode === 'time' }" @click="setSortMode('time')">时间</button>
           <button class="tl-entry-btn" :aria-pressed="sortMode === 'fee'" :class="{ active: sortMode === 'fee' }" @click="setSortMode('fee')">金额</button>
@@ -149,7 +150,7 @@
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2M10 11v6M14 11v6M5 6h14v14a2 2 0 012 2H7a2 2 0 01-2-2V6z"/></svg>
             </button>
-            <button class="song-btn" @click.stop="todaySkip(item)" :style="getActionStyle('skip', item)" :title="actionTitle('skip', item)">
+            <button class="song-btn" @click.stop="todaySkip(item)" data-sfx-overcharge :style="getActionStyle('skip', item)" :title="actionTitle('skip', item)">
               <!-- 跳过今天：图像图标（三角 + 竖线），不再用符号 -->
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 7-10 7V5z" /><path d="M19 5v14" /></svg>
             </button>
@@ -354,7 +355,7 @@ const visibleRecords = computed(() => (
     ? filteredRecords.value.filter(r => todoIds.value.has(String(r.id)))
     : filteredRecords.value
 ))
-const sortMode = ref('hosting') // time | fee | hosting | game
+const sortMode = ref('default')
 
 const listKey = ref(0)
 function setSortMode(mode) {
@@ -386,7 +387,8 @@ const filteredRecords = computed(() => {
   if (view.value === 'all' && gameFilter.value && gameChips.value.length > 1 && gameChips.value.some(c => c.id === gameFilter.value)) {
     list = list.filter(r => r.game === gameFilter.value)
   }
-  // 排序：灰显项（待激活 / 今日已确认）永远沉底，其余按所选排序方式
+  if (sortMode.value === 'default') return list
+  // 选择其他排序时，仍将待激活和今日已确认的项目排在后面。
   list = [...list].sort((a, b) => {
     const da = isGrayed(a) ? 1 : 0
     const db = isGrayed(b) ? 1 : 0

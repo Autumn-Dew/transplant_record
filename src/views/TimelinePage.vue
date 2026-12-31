@@ -2,7 +2,7 @@
   <div class="local-music timeline-page" :class="{ entered }">
     <div class="local-header">
       <div>
-        <h2>排轴器</h2>
+        <h2>技能排轴</h2>
         <SelectBox v-if="game" class="game-picker" :options="games.map(g=>({value:g.id,label:g.name}))"
           :model-value="gameId" :searchable="games.length>6" @update:model-value="chooseGame" />
       </div>
@@ -65,12 +65,12 @@
               <button class="btn small" @click="openActor()">＋ 角色</button>
             </template>
           </div>
+          <input v-if="!libraryClosed && showSkillFilter" class="filter" v-model="filter" type="search"
+            aria-label="筛选角色或技能" placeholder="搜索角色、技能或按键" @keydown.esc="!$event.isComposing && (filter = '')" />
           <div v-show="!libraryClosed" id="role-catalog" class="catalog">
             <div v-if="!doc.actors.length" class="lib-empty">
               <button class="btn" @click="openActor()">＋ 添加角色</button>
             </div>
-            <input v-if="doc.actors.length>3" class="filter" v-model="filter" type="search"
-              aria-label="筛选角色或技能" placeholder="搜索角色或技能" />
             <div v-for="actor in filtered" :key="actor.id" class="actor" :style="{ '--role':actor.color }">
               <div class="actor-head">
                 <button class="text fold" :aria-label="(folded.has(actor.id)?'展开':'收起')+actor.name+'的技能'"
@@ -333,10 +333,14 @@ function toggleActor(id) {
   if (folded.value.has(id)) folded.value.delete(id)
   else folded.value.add(id)
 }
+const showSkillFilter = computed(() => filter.value || doc.value.actors.length > 3 ||
+  doc.value.actors.reduce((sum, actor) => sum + actor.skills.length, 0) > 6)
 const filtered = computed(() => {
   const term = filter.value.trim().toLowerCase()
-  return doc.value.actors.filter(a => !term || a.name.toLowerCase().includes(term) ||
-    a.skills.some(s => s.name.toLowerCase().includes(term)))
+  if (!term) return doc.value.actors
+  return doc.value.actors.map(actor => actor.name.toLowerCase().includes(term) ? actor : {
+    ...actor, skills: actor.skills.filter(s => [s.name, s.key].join(' ').toLowerCase().includes(term)),
+  }).filter(actor => actor.skills.length || actor.name.toLowerCase().includes(term))
 })
 const board = ref(null)
 const boardWidth = ref(0)
@@ -365,7 +369,7 @@ watch(visible, v => {
     if (!floating.value) pause()
   }
 })
-watch(() => doc.value.actors.length, n => { if (n <= 3) filter.value = '' })
+watch(() => doc.value.actors.length, n => { if (!n) filter.value = '' })
 
 function fit() { manualUnit.value = null }
 function setUnit(value) { manualUnit.value = Math.min(160,Math.max(18,value)) }
@@ -695,7 +699,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:16px;m
 .compactLibrary .library .bar{padding:0;justify-content:center;height:100%;align-items:stretch;border:0}
 .compactLibrary .library-toggle{height:100%;width:36px;flex-direction:column;justify-content:flex-start;padding-top:14px;gap:12px}
 .compactLibrary .library-toggle span{writing-mode:vertical-rl;letter-spacing:3px}
-.actor-head{padding:5px 8px;gap:3px;background:var(--bg-secondary);border-block:1px solid var(--soft)}
+.actor-head{position:sticky;top:0;z-index:1;padding:5px 8px;gap:3px;background:var(--bg-secondary);border-block:1px solid var(--soft)}
 .actor:first-child .actor-head{border-top:0}
 .actor-head .role{font-size:14px}
 .actor-head .fold,.actor-head .copy-actor{padding:0;width:26px;flex:none}

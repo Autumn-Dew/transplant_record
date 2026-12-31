@@ -76,3 +76,45 @@ test('点击 / 递增音效仍受同一个开关控制', () => {
   assert.match(src, /export function playOvercharge\(step\)/)
   assert.match(src, /if \(!enabled \|\| !name \|\| !HAS_AUDIO\) return/, 'playSfx 先看开关')
 })
+
+test('连点音量控制全部四层，普通点击和悬停独立，静音和备份恢复后立即生效', async () => {
+  const store = withStorage()
+  const plays = []
+  const previous = globalThis.Audio
+  globalThis.Audio = class {
+    constructor(src) { this.src = src; this.volume = 1 }
+    play() { plays.push({ src: this.src, volume: this.volume }) }
+    pause() {}
+  }
+  try {
+    const s = await import('../src/utils/sound.js?confirm-volume')
+    assert.equal(s.getOverchargeVolume(), 100)
+    s.setOverchargeVolume(34)
+    assert.equal(store.get('tr-overcharge-volume'), '34')
+    for (let step = 0; step < 4; step++) s.playOvercharge(step)
+    assert.deepEqual(plays.map(p => p.volume), [0.34, 0.34, 0.34, 0.34])
+    assert.deepEqual(plays.map(p => p.src.slice(2)), s.OVERCHARGE_SFX)
+    s.setOverchargeVolume(0)
+    s.playOvercharge(1)
+    s.playClick()
+    s.playHover()
+    assert.deepEqual(plays.slice(4).map(p => p.volume), [1, 0.45])
+    s.reloadSoundEnabled()
+    assert.equal(s.getOverchargeVolume(), 0)
+    store.set('tr-overcharge-volume', '62')
+    s.reloadSoundEnabled()
+    s.playOvercharge(2)
+    assert.equal(plays.at(-1).volume, 0.62)
+    s.setSoundEnabled(false)
+    s.playOvercharge(0)
+    assert.equal(plays.length, 7)
+    assert.equal(s.setOverchargeVolume(-1), 0)
+    assert.equal(s.setOverchargeVolume(105), 100)
+    store.clear()
+    s.reloadSoundEnabled()
+    assert.equal(s.getOverchargeVolume(), 100)
+  } finally {
+    if (previous === undefined) delete globalThis.Audio
+    else globalThis.Audio = previous
+  }
+})

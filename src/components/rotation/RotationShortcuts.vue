@@ -1,12 +1,12 @@
 <template>
   <dialog ref="drawer" class="modal-mask shortcut-mask" aria-labelledby="rotation-keys-title"
-    @cancel.prevent="emit('close')" @click.self="emit('close')">
+    @cancel.prevent="requestClose" @click.self="requestClose">
     <form class="edit-popup key-drawer" @submit.prevent="submit">
       <header>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14"/>
           <path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M8 15h8"/></svg>
         <h3 id="rotation-keys-title">排轴快捷键</h3>
-        <button type="button" class="icon" autofocus aria-label="关闭快捷键侧栏" @click="emit('close')">×</button>
+        <button type="button" class="icon" autofocus aria-label="关闭快捷键侧栏" @click="requestClose">×</button>
       </header>
       <nav aria-label="快捷键作用范围">
         <button v-for="tab in tabs" :key="tab.id" type="button" :aria-pressed="scope===tab.id"
@@ -18,7 +18,12 @@
         <p>{{ scope==='global' ? '排轴页有动作或悬浮窗开启时生效。切到游戏后也能用。' : '只在排轴页生效。编辑文字或打开对话框时暂停响应。' }}</p>
         <p>点击右侧按键框录入{{ scope==='global' ? '组合键或 F1 至 F24' : '单键或组合键' }}，按退格键清除。</p>
       </div>
+      <div class="key-tools">
+        <DrawerSearch v-model="query" label="搜索当前分组的操作或按键" @submit="focusFirst" />
+        <button v-if="issueCount" type="button" class="plain" @click="locateIssue">定位冲突 ({{ issueCount }})</button>
+      </div>
       <div class="key-list" ref="list">
+        <p v-if="!groups.length">当前范围没有匹配的快捷键</p>
         <section v-for="group in groups" :key="group.title">
           <h4>{{ group.title }}</h4>
           <div class="binding" v-for="[name,label,,tip] in group.items" :key="name" :class="{invalid:issues[name]}">
@@ -46,7 +51,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import DrawerSearch from '../DrawerSearch.vue'
 import { actions, captureShortcut, defaults, labels, pageActions, shortcutGroups, shortcutProblem } from '../../../electron/rotation-shortcuts.mjs'
 import { skillBinding } from '../../../electron/rotation-input.mjs'
 
@@ -59,7 +65,14 @@ const scope = ref('global')
 const draft = ref({...props.bindings})
 const capturing = ref('')
 const error = ref('')
-const groups = computed(()=>shortcutGroups.filter(g=>g.scope===scope.value))
+const query = ref('')
+const groups = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return shortcutGroups.filter(g => g.scope === scope.value).map(g => ({
+    ...g, items: g.items.filter(([name, label, , tip]) =>
+      [g.title, label, tip, draft.value[name]].join(' ').toLowerCase().includes(term)),
+  })).filter(g => g.items.length)
+})
 const changes = computed(()=>Object.keys(defaults).filter(name=>draft.value[name]!==props.bindings[name]).length)
 const problem = computed(()=>shortcutProblem(draft.value))
 const skills = computed(()=>props.rows.map(row=>({...skillBinding(row.key),label:row.actor+' · '+row.skill})))
@@ -84,8 +97,26 @@ const issues = computed(()=>{
   }
   return result
 })
+const issueCount = computed(() => Object.keys(issues.value).length)
 onMounted(()=>drawer.value.showModal())
+function requestClose() {
+  if (!changes.value || window.confirm('快捷键尚未保存，放弃本次修改？')) emit('close')
+}
+function focusFirst() {
+  list.value.querySelector('input')?.focus()
+}
+function locateIssue() {
+  const name = Object.keys(issues.value)[0]
+  if (!name) return
+  switchTab(actions.includes(name) ? 'global' : 'page')
+  nextTick(() => {
+    const key = list.value.querySelector('[data-key="' + name + '"]')
+    key?.focus()
+    key?.scrollIntoView({ block: 'center' })
+  })
+}
 function switchTab(value) {
+  query.value = ''
   scope.value = value
   error.value = ''
   list.value.scrollTop = 0
@@ -126,21 +157,22 @@ button:enabled:hover{background:var(--btn-hover-bg);color:var(--btn-hover-text)}
 button:disabled{cursor:default;opacity:.34}
 button:focus-visible,input:focus{outline:2px solid var(--accent);outline-offset:1px}
 header,footer,nav,nav button{display:flex;align-items:center;gap:10px;flex:none}
-header,footer{background:var(--bg-secondary);padding:14px 22px}
+header,footer{background:var(--bg-secondary);padding:12px var(--drawer-pad);min-height:60px}
 header{border-bottom:1px solid var(--soft)}
 header svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.6}
 h3{font-size:17px;letter-spacing:.04em;margin:0;flex:1}
 .icon{width:32px;padding:0;font:20px/1 Arial,sans-serif;border:0;background:transparent}
-nav{margin:0 22px;gap:24px;border-bottom:1px solid var(--soft)}
+nav{margin:0 var(--drawer-pad);gap:22px;border-bottom:1px solid var(--soft)}
 nav button{font-weight:600;height:48px;background:none;border:0;padding:0 2px;border-bottom:3px solid transparent}
 nav button[aria-pressed=true]{border-color:var(--accent);color:var(--text-primary)}
 nav button span,.modified{font:12px var(--font-mono);opacity:.75}
-.intro{padding:13px 22px;font-size:12px;line-height:1.7}
+.intro{padding:12px var(--drawer-pad);font-size:12px;line-height:1.65}
 p{margin:0}
 .intro p+p{opacity:.78}
-.key-list{flex:1;min-height:0;padding:0 22px 16px;overflow:auto;scrollbar-width:thin;scroll-padding-block:10px}
-section+section{margin-top:20px}
-.key-drawer .key-list h4{margin:0 0 4px;background:var(--bg-secondary);border-left:3px solid var(--accent);padding:8px 11px;font-size:13px;letter-spacing:.05em}
+.key-tools{display:flex;gap:8px;padding:0 var(--drawer-pad) 12px}
+.key-list{flex:1;min-height:0;padding:0 var(--drawer-pad) 16px;overflow:auto;scrollbar-width:thin;scroll-padding-block:46px}
+section+section{margin-top:14px}
+.key-drawer .key-list h4{position:sticky;top:0;z-index:1;margin:0 0 4px;background:var(--drawer-tint);border-left:3px solid var(--accent);padding:7px 10px;font-size:14px;letter-spacing:.03em}
 .binding{display:grid;grid-template-columns:minmax(0,1fr) minmax(156px,36%) 30px;align-items:center;gap:8px;padding:9px 0 9px 12px;border-bottom:1px solid var(--soft)}
 .binding:focus-within{background:var(--bg-secondary)}
 .binding label{display:grid;gap:4px;cursor:pointer;overflow-wrap:anywhere}

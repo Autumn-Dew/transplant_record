@@ -362,7 +362,7 @@ export function confirmExecution(projectId, opts = {}) {
     }
     return project
   })
-  const nextCompletions = [record, ...completionsRepo.plain()]
+  const nextCompletions = [...completionsRepo.plain(), record]
   const committed = commitBusinessSnapshot({ projects: nextProjects, completions: nextCompletions })
   if (!committed.ok) return { ok: false, reason: committed.reason }
 

@@ -129,10 +129,10 @@ onBeforeUnmount(() => {
 }
 .preview { flex: 1; }
 header, .preview-bar {
-  display: flex; gap: 12px; align-items: center; padding: 0 16px;
-  min-height: 56px; border-bottom: 1px solid var(--border-color);
+  display: flex; gap: 10px; align-items: center; padding: 0 var(--drawer-pad);
+  flex: none; min-height: 60px; border-bottom: 1px solid var(--drawer-rule);
 }
-strong { font-size: 15px; white-space: nowrap; }
+strong { font-size: 17px; white-space: nowrap; }
 small, .preview-bar span {
   opacity: .75; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -144,9 +144,9 @@ header button, button:hover { background: var(--btn-hover-bg); color: var(--btn-
 header .toggle-custom { background: var(--bg-primary); color: var(--text-primary); }
 header .toggle-custom + button { margin-left: 0; }
 .frame.picking { cursor: crosshair; }
-.skin-tools { display: flex; gap: 6px; padding: 12px 16px 6px; }
-.skin-tools button { margin: 0; flex: 1 0 auto; padding: 7px 2px; }
-.skin-feedback { margin: 0 16px; line-height: 1.6; white-space: normal; }
+.skin-tools { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; padding: 12px var(--drawer-pad) 6px; }
+.skin-tools button { margin: 0; min-width: 0; min-height: 32px; padding: 5px 2px; }
+.skin-feedback { margin: 0 var(--drawer-pad); line-height: 1.6; white-space: normal; flex: none; }
 .viewport {
   overflow: auto; flex: 1; border: 16px solid transparent;
   background: var(--bg-secondary); scrollbar-width: thin;
@@ -154,10 +154,10 @@ header .toggle-custom + button { margin-left: 0; }
 .frame { margin: auto; overflow: hidden; box-shadow: 0 2px 12px #0002; }
 .frame > div { transform-origin: top left; pointer-events: none; }
 .appearance :slotted(.look-scroll) {
-  padding: 16px; flex: 1; overflow: auto; scrollbar-width: thin; min-height: 0;
+  padding: 16px var(--drawer-pad); flex: 1; overflow: auto; scrollbar-width: thin; min-height: 0; scroll-padding: 12px;
 }
 .appearance :slotted(.look-actions) {
-  display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 16px;
-  border-top: 1px solid var(--border-color); margin: 0;
+  display: flex; flex-wrap: wrap; gap: 8px; padding: 12px var(--drawer-pad); flex: none;
+  border-top: 1px solid var(--drawer-rule); margin: 0; background: var(--bg-secondary);
 }
 </style>

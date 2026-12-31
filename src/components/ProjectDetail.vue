@@ -4,222 +4,226 @@
   <div class="modal-mask" v-if="detail" @click.self="requestClose">
     <div class="edit-popup pd-popup" :class="{ 'pd-editing': editing }">
       <h4>详细信息</h4>
+      <DrawerContent>
 
-      <div class="pd-head">
-        <div class="pd-head-main">
-          <div class="pd-name">{{ detail.displayName || '未命名' }}</div>
-          <div class="pd-sub">{{ gameText }} · {{ detail.project.service || '—' }} · {{ typeText }}</div>
+        <div class="pd-head">
+          <div class="pd-head-main">
+            <div class="pd-name">{{ detail.displayName || '未命名' }}</div>
+            <div class="pd-sub">{{ gameText }} · {{ detail.project.service || '—' }} · {{ typeText }}</div>
+          </div>
+          <span class="pd-state" :class="stateClass">{{ stateText }}</span>
         </div>
-        <span class="pd-state" :class="stateClass">{{ stateText }}</span>
-      </div>
-      <p class="pd-locked" v-if="detail.locked">上一期托管尚未完成 → 本期待开始，暂不可确认执行</p>
-      <!-- 早期 / 后期数据冲突提示：同客户同服务还有别的托管记录 -->
-      <p class="pd-dup" v-if="detail.duplicates && detail.duplicates.length">
-        同一客户还有 {{ detail.duplicates.length }} 条相同的托管记录（
-        <template v-for="(d, i) in detail.duplicates" :key="d.id">
-          <template v-if="i">，</template>{{ d.days ? d.days + ' 天' : '无周期' }}<template v-if="d.locked">·待激活</template><template v-else-if="d.archived">·已归档</template>
-        </template>
-        ）。若是早期数据残留，打开对应记录用「强制删除」清理。
-      </p>
-
-      <div class="detail-grid">
-        <p class="detail-section">基本信息</p>
-        <div class="detail-field"><span class="dl">游戏</span>
-          <SelectBox v-if="editing" class="pd-flex" v-model="draft.game" :options="gameOptions" />
-          <span class="dv" v-else>{{ gameText }}</span>
-        </div>
-        <div class="detail-field"><span class="dl">服务项目</span>
-          <input v-if="editing" v-model="draft.service" class="pd-inp" />
-          <span class="dv" v-else>{{ detail.project.service || '—' }}</span>
-        </div>
-        <div class="detail-field"><span class="dl">类型</span>
-          <SelectBox v-if="editing" class="pd-flex" v-model="draft.status" :options="typeOptions" />
-          <span class="dv" v-else>{{ typeText }}</span>
-        </div>
-        <div class="detail-field"><span class="dl">状态</span><span class="dv">{{ stateText }}</span></div>
-        <div class="detail-field"><span class="dl">创建时间</span>
-          <input v-if="editing" type="datetime-local" v-model="editCreatedAt" class="pd-inp" />
-          <span class="dv" v-else>{{ formatTime(detail.project.createdAt) }}</span>
-        </div>
-        <div class="detail-field"><span class="dl">账号</span>
-          <template v-if="editing">
-            <input v-model="draft.account" class="pd-inp" :type="showAccount ? 'text' : 'password'" />
-            <button class="pd-mini" type="button" @click="showAccount = !showAccount">{{ showAccount ? '隐藏' : '显示' }}</button>
+        <p class="pd-locked" v-if="detail.locked">上一期托管尚未完成 → 本期待开始，暂不可确认执行</p>
+        <!-- 早期 / 后期数据冲突提示：同客户同服务还有别的托管记录 -->
+        <p class="pd-dup" v-if="detail.duplicates && detail.duplicates.length">
+          同一客户还有 {{ detail.duplicates.length }} 条相同的托管记录（
+          <template v-for="(d, i) in detail.duplicates" :key="d.id">
+            <template v-if="i">，</template>{{ d.days ? d.days + ' 天' : '无周期' }}<template v-if="d.locked">·待激活</template><template v-else-if="d.archived">·已归档</template>
           </template>
-          <CopyField
-            v-else
-            :value="detail.project.account"
-            :text="maskAccount(detail.project.account)"
-            label="账号"
-            mono
-            masked
-          />
-        </div>
-        <div class="detail-field"><span class="dl">密码</span>
-          <template v-if="editing">
-            <input v-model="draft.password" class="pd-inp" :type="showPassword ? 'text' : 'password'" />
-            <button class="pd-mini" type="button" @click="showPassword = !showPassword">{{ showPassword ? '隐藏' : '显示' }}</button>
-          </template>
-          <CopyField
-            v-else
-            :value="detail.project.password"
-            :text="detail.project.password ? '••••••' : ''"
-            label="密码"
-            mono
-            masked
-          />
-        </div>
+          ）。若是早期数据残留，打开对应记录用「强制删除」清理。
+        </p>
 
-        <template v-if="detail.hosting">
-          <p class="detail-section">托管周期</p>
-          <div class="detail-field"><span class="dl">开始日</span>
-            <input v-if="editing" type="date" v-model="hostStart" class="pd-inp" @change="syncFromDays" />
-            <span class="dv mono" v-else>{{ detail.host.startDate }}</span>
+        <div class="detail-grid">
+          <p class="detail-section">基本信息</p>
+          <div class="detail-field"><span class="dl">游戏</span>
+            <SelectBox v-if="editing" class="pd-flex" v-model="draft.game" :options="gameOptions" />
+            <span class="dv" v-else>{{ gameText }}</span>
           </div>
-          <div class="detail-field"><span class="dl">结束日</span>
-            <input v-if="editing" type="date" v-model="hostEnd" class="pd-inp" @change="syncFromEnd" />
-            <span class="dv mono" v-else>{{ detail.host.endDate }}</span>
+          <div class="detail-field"><span class="dl">服务项目</span>
+            <input v-if="editing" v-model="draft.service" class="pd-inp" />
+            <span class="dv" v-else>{{ detail.project.service || '—' }}</span>
           </div>
-          <div class="detail-field"><span class="dl">托管天数</span>
-            <input v-if="editing" type="number" min="1" v-model.number="hostDays" class="pd-inp" @change="syncFromDays" />
-            <span class="dv mono" v-else>{{ detail.host.totalDays }} 天</span>
+          <div class="detail-field"><span class="dl">类型</span>
+            <SelectBox v-if="editing" class="pd-flex" v-model="draft.status" :options="typeOptions" />
+            <span class="dv" v-else>{{ typeText }}</span>
           </div>
-          <div class="detail-field"><span class="dl">第几天</span><span class="dv mono">{{ hostDayLabel }}</span></div>
-          <div class="detail-field"><span class="dl">剩余天数</span><span class="dv mono">{{ hostLeftText }}</span></div>
-          <div class="detail-field"><span class="dl">执行进度</span>
-            <span class="dv pd-progress">
-              <span class="pd-progress-text mono">{{ detail.host.completed }} / {{ detail.host.planned }} 次 · {{ progressPct }}%</span>
-              <span class="pd-progress-bar">
-                <span
-                  v-for="n in SEGMENT_TOTAL"
-                  :key="n"
-                  class="pd-progress-seg"
-                  :class="{ on: n <= progressSegments }"
-                  :style="n <= progressSegments ? { background: progressColor, borderColor: progressColor } : null"
-                ></span>
+          <div class="detail-field"><span class="dl">状态</span><span class="dv">{{ stateText }}</span></div>
+          <div class="detail-field"><span class="dl">创建时间</span>
+            <input v-if="editing" type="datetime-local" v-model="editCreatedAt" class="pd-inp" />
+            <span class="dv" v-else>{{ formatTime(detail.project.createdAt) }}</span>
+          </div>
+          <div class="detail-field"><span class="dl">账号</span>
+            <template v-if="editing">
+              <input v-model="draft.account" class="pd-inp" :type="showAccount ? 'text' : 'password'" />
+              <button class="pd-mini" type="button" @click="showAccount = !showAccount">{{ showAccount ? '隐藏' : '显示' }}</button>
+            </template>
+            <CopyField
+              v-else
+              :value="detail.project.account"
+              :text="maskAccount(detail.project.account)"
+              label="账号"
+              mono
+              masked
+            />
+          </div>
+          <div class="detail-field"><span class="dl">密码</span>
+            <template v-if="editing">
+              <input v-model="draft.password" class="pd-inp" :type="showPassword ? 'text' : 'password'" />
+              <button class="pd-mini" type="button" @click="showPassword = !showPassword">{{ showPassword ? '隐藏' : '显示' }}</button>
+            </template>
+            <CopyField
+              v-else
+              :value="detail.project.password"
+              :text="detail.project.password ? '••••••' : ''"
+              label="密码"
+              mono
+              masked
+            />
+          </div>
+
+          <template v-if="detail.hosting">
+            <p class="detail-section">托管周期</p>
+            <div class="detail-field"><span class="dl">开始日</span>
+              <input v-if="editing" type="date" v-model="hostStart" class="pd-inp" @change="syncFromDays" />
+              <span class="dv mono" v-else>{{ detail.host.startDate }}</span>
+            </div>
+            <div class="detail-field"><span class="dl">结束日</span>
+              <input v-if="editing" type="date" v-model="hostEnd" class="pd-inp" @change="syncFromEnd" />
+              <span class="dv mono" v-else>{{ detail.host.endDate }}</span>
+            </div>
+            <div class="detail-field"><span class="dl">托管天数</span>
+              <input v-if="editing" type="number" min="1" v-model.number="hostDays" class="pd-inp" @change="syncFromDays" />
+              <span class="dv mono" v-else>{{ detail.host.totalDays }} 天</span>
+            </div>
+            <div class="detail-field"><span class="dl">第几天</span><span class="dv mono">{{ hostDayLabel }}</span></div>
+            <div class="detail-field"><span class="dl">剩余天数</span><span class="dv mono">{{ hostLeftText }}</span></div>
+            <div class="detail-field"><span class="dl">执行进度</span>
+              <span class="dv pd-progress">
+                <span class="pd-progress-text mono">{{ detail.host.completed }} / {{ detail.host.planned }} 次 · {{ progressPct }}%</span>
+                <span class="pd-progress-bar">
+                  <span
+                    v-for="n in SEGMENT_TOTAL"
+                    :key="n"
+                    class="pd-progress-seg"
+                    :class="{ on: n <= progressSegments }"
+                    :style="n <= progressSegments ? { background: progressColor, borderColor: progressColor } : null"
+                  ></span>
+                </span>
               </span>
+            </div>
+            <div class="detail-field"><span class="dl">剩余次数</span><span class="dv mono">{{ detail.host.remaining }} 次</span></div>
+            <div class="detail-field"><span class="dl">上次确认</span><span class="dv mono">{{ detail.project.lastConfirmDate || '—' }}</span></div>
+          </template>
+          <template v-else>
+            <p class="detail-section">任务信息</p>
+            <div class="detail-field"><span class="dl">计划日期</span><span class="dv mono">{{ detail.project.plannedDate || '—' }}</span></div>
+            <div class="detail-field"><span class="dl">计划次数</span><span class="dv mono">{{ detail.project.plannedTimes ?? '—' }}</span></div>
+          </template>
+
+          <p class="detail-section">平台名称</p>
+          <div class="detail-field"><span class="dl">首选</span>
+            <SelectBox v-if="editing" class="pd-flex" v-model="draft.preferredPlatform" :options="platformOptions" />
+            <span class="dv" v-else>{{ platformText }}</span>
+          </div>
+          <div class="detail-field" v-for="f in nameFields" :key="f.key"><span class="dl">{{ f.label }}</span>
+            <input v-if="editing" v-model="draft[f.key]" class="pd-inp" />
+            <CopyField v-else :value="detail.project[f.key]" :label="f.label" />
+          </div>
+
+          <p class="detail-section">费用</p>
+          <div class="detail-field"><span class="dl">总收费</span>
+            <input v-if="editing" type="number" v-model="draft.totalFee" class="pd-inp" />
+            <span class="dv mono" v-else>{{ yuan(detail.finance.totalFee) }}</span>
+          </div>
+          <div class="detail-field"><span class="dl">实际收费</span>
+            <input v-if="editing" type="number" v-model="draft.actualFee" class="pd-inp" />
+            <span class="dv mono" v-else>{{ yuan(detail.finance.actualFee) }}</span>
+          </div>
+          <div class="detail-field"><span class="dl">延后收费</span>
+            <input v-if="editing" type="number" v-model="draft.delayedFee" class="pd-inp" />
+            <span class="dv mono" v-else>{{ yuan(detail.finance.delayedFee) }}</span>
+          </div>
+          <div class="detail-field"><span class="dl">收费归属日</span>
+            <input v-if="editing" type="date" v-model="draft.paidAt" class="pd-inp" />
+            <span class="dv mono" v-else>{{ detail.finance.paidAt || '—' }}</span>
+          </div>
+          <div class="detail-field"><span class="dl">累计收费</span>
+            <span class="dv mono">{{ yuan(detail.finance.paidTotal) }}<template v-if="detail.finance.paymentCount > 1"> · {{ detail.finance.paymentCount }} 笔</template></span>
+          </div>
+          <div class="detail-field pd-note"><span class="dl">备注</span>
+            <input v-if="editing" v-model="draft.note" class="pd-inp" />
+            <CopyField v-else :value="detail.project.note" label="备注" wrap />
+          </div>
+        </div>
+
+        <!-- 续费 = 在原项目上加天数 + 记一笔收费（不新建项目） -->
+        <div class="pd-renew" v-if="addOpen" ref="renewForm">
+          <div class="pd-renew-title">续费</div>
+          <div class="pd-renew-row">
+            <span class="dl">加天数</span>
+            <input ref="renewDays" type="number" min="1" v-model.number="addDays" class="pd-inp" />
+            <span class="pd-renew-hint mono">当前周期 {{ detail.host.startDate }} → {{ detail.host.endDate }}</span>
+          </div>
+          <!-- 按自然月给默认天数：填多少天就显示新周期的起止日，省得自己数 -->
+          <div class="pd-renew-row">
+            <span class="pd-renew-preview">
+              续费后新增 <strong class="mono">{{ addPreview.days }} 天</strong>
+              <span class="mono">{{ addPreview.start }} → {{ addPreview.end }}</span>
+              <span v-if="addPreview.isGap" class="pd-renew-gap">（上一期已过期，新一期从收费日起算）</span>
             </span>
           </div>
-          <div class="detail-field"><span class="dl">剩余次数</span><span class="dv mono">{{ detail.host.remaining }} 次</span></div>
-          <div class="detail-field"><span class="dl">上次确认</span><span class="dv mono">{{ detail.project.lastConfirmDate || '—' }}</span></div>
-        </template>
-        <template v-else>
-          <p class="detail-section">任务信息</p>
-          <div class="detail-field"><span class="dl">计划日期</span><span class="dv mono">{{ detail.project.plannedDate || '—' }}</span></div>
-          <div class="detail-field"><span class="dl">计划次数</span><span class="dv mono">{{ detail.project.plannedTimes ?? '—' }}</span></div>
-        </template>
-
-        <p class="detail-section">平台名称</p>
-        <div class="detail-field"><span class="dl">首选</span>
-          <SelectBox v-if="editing" class="pd-flex" v-model="draft.preferredPlatform" :options="platformOptions" />
-          <span class="dv" v-else>{{ platformText }}</span>
+          <div class="pd-renew-row">
+            <span class="dl">收费金额</span>
+            <input type="number" min="0" v-model.number="addAmount" class="pd-inp" />
+            <span class="dl">收费日期</span>
+            <input type="date" v-model="addPaidAt" class="pd-inp" />
+          </div>
+          <div class="pd-renew-row">
+            <span class="pd-renew-hint">
+              本次费用单独记账，计入收费当月。保留原项目和历史记录。
+            </span>
+          </div>
         </div>
-        <div class="detail-field" v-for="f in nameFields" :key="f.key"><span class="dl">{{ f.label }}</span>
-          <input v-if="editing" v-model="draft[f.key]" class="pd-inp" />
-          <CopyField v-else :value="detail.project[f.key]" :label="f.label" />
-        </div>
-
-        <p class="detail-section">费用</p>
-        <div class="detail-field"><span class="dl">总收费</span>
-          <input v-if="editing" type="number" v-model="draft.totalFee" class="pd-inp" />
-          <span class="dv mono" v-else>{{ yuan(detail.finance.totalFee) }}</span>
-        </div>
-        <div class="detail-field"><span class="dl">实际收费</span>
-          <input v-if="editing" type="number" v-model="draft.actualFee" class="pd-inp" />
-          <span class="dv mono" v-else>{{ yuan(detail.finance.actualFee) }}</span>
-        </div>
-        <div class="detail-field"><span class="dl">延后收费</span>
-          <input v-if="editing" type="number" v-model="draft.delayedFee" class="pd-inp" />
-          <span class="dv mono" v-else>{{ yuan(detail.finance.delayedFee) }}</span>
-        </div>
-        <div class="detail-field"><span class="dl">收费归属日</span>
-          <input v-if="editing" type="date" v-model="draft.paidAt" class="pd-inp" />
-          <span class="dv mono" v-else>{{ detail.finance.paidAt || '—' }}</span>
-        </div>
-        <div class="detail-field"><span class="dl">累计收费</span>
-          <span class="dv mono">{{ yuan(detail.finance.paidTotal) }}<template v-if="detail.finance.paymentCount > 1"> · {{ detail.finance.paymentCount }} 笔</template></span>
-        </div>
-        <div class="detail-field pd-note"><span class="dl">备注</span>
-          <input v-if="editing" v-model="draft.note" class="pd-inp" />
-          <CopyField v-else :value="detail.project.note" label="备注" wrap />
-        </div>
-      </div>
-
+      </DrawerContent>
       <div class="edit-actions pd-actions">
-        <small v-if="editing" role="status">{{ cfm.titleOf('save', '保存') }}</small>
-        <button v-if="!editing" class="pd-btn" @click="startEdit">编辑</button>
-        <template v-else>
-          <button class="pd-btn primary" :style="cfm.styleOf('save')" :title="cfm.titleOf('save', '保存')" @click="onSave">保存</button>
+        <template v-if="addOpen">
+          <small role="status">{{ cfm.titleOf('add-period', '确认续费') }}</small>
+          <button class="pd-btn primary" data-sfx-overcharge :style="cfm.styleOf('add-period')" :title="cfm.titleOf('add-period', '确认续费')" @click="doAdd">确认续费</button>
+          <button class="pd-btn" @click="cancelRenewal">取消续费</button>
+        </template>
+        <template v-else-if="editing">
+          <small role="status">{{ cfm.titleOf('save', '保存') }}</small>
+          <button class="pd-btn primary" data-sfx-overcharge :style="cfm.styleOf('save')" :title="cfm.titleOf('save', '保存')" @click="onSave">保存</button>
           <button class="pd-btn" @click="cancelEdit">取消编辑</button>
         </template>
 
-        <button v-if="detail.actions.renew" class="pd-btn" :class="{ primary: addOpen }" @click="toggleAdd">续费</button>
-        <button
-          v-if="detail.actions.archive"
-          class="pd-btn"
-          :style="cfm.styleOf('archive')"
-          :title="cfm.titleOf('archive', '归档（消耗全部天数并完成托管）')"
-          @click="onArchive"
-        >归档</button>
-        <button v-if="detail.actions.restore" class="pd-btn" @click="$emit('restore')">取消归档</button>
-        <button
-          v-if="detail.actions.remove"
-          class="pd-btn"
-          :style="cfm.styleOf('remove')"
-          :title="cfm.titleOf('remove', '删除')"
-          @click="onRemove"
-        >删除</button>
-        <!-- 有执行记录 / 被后继引用时普通删除会退化成归档，这里给一条明确的强制通路 -->
-        <button
-          v-if="detail.actions.forceRemove"
-          class="pd-btn danger"
-          :style="cfm.styleOf('force-remove')"
-          :title="cfm.titleOf('force-remove', '强制删除：连执行记录一起删，不可恢复')"
-          @click="onForceRemove"
-        >强制删除</button>
+        <template v-else>
+          <button class="pd-btn" @click="startEdit">编辑</button>
+          <button v-if="detail.actions.renew" class="pd-btn" @click="openRenewal">续费</button>
+          <button
+            v-if="detail.actions.archive"
+            class="pd-btn"
+            data-sfx-overcharge :style="cfm.styleOf('archive')"
+            :title="cfm.titleOf('archive', '归档（消耗全部天数并完成托管）')"
+            @click="onArchive"
+          >归档</button>
+          <button v-if="detail.actions.restore" class="pd-btn" @click="$emit('restore')">取消归档</button>
+          <button
+            v-if="detail.actions.remove"
+            class="pd-btn"
+            data-sfx-overcharge :style="cfm.styleOf('remove')"
+            :title="cfm.titleOf('remove', '删除')"
+            @click="onRemove"
+          >删除</button>
+          <!-- 有执行记录 / 被后继引用时普通删除会退化成归档，这里给一条明确的强制通路 -->
+          <button
+            v-if="detail.actions.forceRemove"
+            class="pd-btn danger"
+            data-sfx-overcharge :style="cfm.styleOf('force-remove')"
+            :title="cfm.titleOf('force-remove', '强制删除：连执行记录一起删，不可恢复')"
+            @click="onForceRemove"
+          >强制删除</button>
+        </template>
         <button class="pd-btn" @click="requestClose">关闭</button>
-      </div>
-
-      <!-- 续费 = 在原项目上加天数 + 记一笔收费（不新建项目） -->
-      <div class="pd-renew" v-if="addOpen">
-        <div class="pd-renew-title">续费：在原项目上加天数 + 记一笔收费</div>
-        <div class="pd-renew-row">
-          <span class="dl">加天数</span>
-          <input type="number" min="1" v-model.number="addDays" class="pd-inp" />
-          <span class="pd-renew-hint mono">当前周期 {{ detail.host.startDate }} → {{ detail.host.endDate }}</span>
-        </div>
-        <!-- 按自然月给默认天数：填多少天就显示新周期的起止日，省得自己数 -->
-        <div class="pd-renew-row">
-          <span class="pd-renew-preview">
-            本次按自然月 <strong class="mono">{{ addPreview.days }} 天</strong>
-            <span class="mono">{{ addPreview.start }} → {{ addPreview.end }}</span>
-            <span v-if="addPreview.isGap" class="pd-renew-gap">（上一期已过期，新一期从收费日起算）</span>
-          </span>
-        </div>
-        <div class="pd-renew-row">
-          <span class="dl">收费金额</span>
-          <input type="number" min="0" v-model.number="addAmount" class="pd-inp" />
-          <span class="dl">收费日期</span>
-          <input type="date" v-model="addPaidAt" class="pd-inp" />
-        </div>
-        <div class="pd-renew-row">
-          <span class="pd-renew-hint">
-            结束日顺延 {{ addDays || 0 }} 天，本次收费单独记为一条订单（收入按收费日期归月）；
-            <strong>不新建项目</strong>，项目资料、执行记录与已有订单都不变。
-          </span>
-        </div>
-        <div class="pd-renew-actions">
-          <button class="pd-btn primary" :style="cfm.styleOf('add-period')" :title="cfm.titleOf('add-period', '确认续费')" @click="doAdd">确认续费</button>
-          <button class="pd-btn" @click="addOpen = false">取消续费</button>
-        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
+import DrawerContent from '@/components/DrawerContent.vue'
 // 项目详情：只做「渲染 + 派发」，业务规则全在 services/projectDetail.js 与 projectService.js
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import SelectBox from '@/components/SelectBox.vue'
 import CopyField from '@/components/CopyField.vue'
 import { maskAccount } from '@/composables/useMask'
@@ -235,8 +239,22 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'save', 'archive', 'restore', 'add-period', 'remove', 'force-remove'])
 
-function requestClose() { emit('close') }
-function onKeydown(e) { if (e.key === 'Escape') requestClose() }
+let editStart = ''
+let renewStart = ''
+function editState() {
+  return JSON.stringify([draft.value, hostStart.value, hostEnd.value, hostDays.value])
+}
+function renewalState() {
+  return JSON.stringify([addDays.value, addAmount.value, addPaidAt.value])
+}
+function requestClose() {
+  const changed = (editing.value && editStart !== editState()) || (addOpen.value && renewStart !== renewalState())
+  if (changed && !window.confirm('项目修改尚未保存，确定放弃并关闭详情吗？')) return
+  emit('close')
+}
+function onKeydown(e) {
+  if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) requestClose()
+}
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
@@ -261,10 +279,15 @@ function startEdit() {
     hostDays.value = h.totalDays
   }
   editing.value = true
+  editStart = editState()
   showAccount.value = false
   showPassword.value = false
 }
-function cancelEdit() { editing.value = false; draft.value = {} }
+function cancelEdit() {
+  cfm.reset('save')
+  editing.value = false
+  draft.value = {}
+}
 function submitEdit() {
   const patch = { ...draft.value }
   delete patch.id
@@ -325,8 +348,13 @@ const addOpen = ref(false)
 const addDays = ref(30)
 const addAmount = ref(0)
 const addPaidAt = ref('')
-function toggleAdd() {
-  if (addOpen.value) { addOpen.value = false; return }
+const renewForm = ref(null)
+const renewDays = ref(null)
+function cancelRenewal() {
+  cfm.reset('add-period')
+  addOpen.value = false
+}
+function openRenewal() {
   // 默认加天数 = 新周期所在**自然月的实际天数**（28 / 30 / 31 自适应）。
   // 以前用「原周期天数 − 1」，30 天的月份续费只给 29 天；现在与 service 的兜底同一套算法。
   const hv = hostView(props.detail.project)
@@ -334,7 +362,13 @@ function toggleAdd() {
   addDays.value = Math.max(1, naturalMonthDays(cycleStart) || 30)
   addAmount.value = Number(props.detail.finance.periodFee) || 0
   addPaidAt.value = todayLocal()
+  renewStart = renewalState()
   addOpen.value = true
+  nextTick(() => {
+    renewForm.value?.scrollIntoView({ block: 'nearest' })
+    renewDays.value?.focus({ preventScroll: true })
+    renewDays.value?.select()
+  })
 }
 
 // 续费预览：新周期的起止日（跟着「加天数 / 收费日期」实时变）
@@ -455,12 +489,12 @@ function toDatetimeLocal(iso) {
 }
 
 /* ── 续费（加天数 + 收费）── */
-.pd-renew { border-top: 2px solid var(--accent); margin-top: 12px; padding-top: 10px; }
-.pd-renew-title { font-size: 12px; font-weight: 800; margin-bottom: 6px; }
-.pd-renew-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; flex-wrap: wrap; }
+.pd-renew { border-top: 3px solid var(--accent); background: var(--drawer-tint); margin-top: 16px; padding: 14px; }
+.pd-renew-title { font-size: 14px; font-weight: 800; margin-bottom: 12px; }
+.pd-renew-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; flex-wrap: wrap; }
 .pd-renew-row .dl { width: 64px; flex-shrink: 0; opacity: 0.55; font-family: var(--font-mono); font-size: 11px; }
-.pd-renew-row .pd-inp { max-width: 150px; }
-.pd-renew-hint { font-size: 10px; opacity: 0.6; line-height: 1.6; }
+.pd-renew-row .pd-inp { height: 32px; max-width: 150px; }
+.pd-renew-hint { font-size: 12px; opacity: .8; line-height: 1.6; }
 /* 续费预览：新周期起止日 —— 数字用等宽、天数加重，跟 hint 区分开 */
 .pd-renew-preview {
   display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
@@ -468,7 +502,6 @@ function toDatetimeLocal(iso) {
 }
 .pd-renew-preview strong { font-weight: 800; opacity: 1; }
 .pd-renew-gap { font-size: 10px; color: #b8860b; opacity: 0.9; }
-.pd-renew-actions { display: flex; gap: 6px; }
 /* 执行进度：与代肝代办列表同一套 10 格刻度 */
 .pd-progress { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pd-progress-text { font-variant-numeric: tabular-nums; }
@@ -483,12 +516,5 @@ function toDatetimeLocal(iso) {
   .pd-popup { animation: none; }
   .pd-btn { transition: none; }
 }
-.pd-editing .detail-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px 28px; }
-.pd-editing .detail-section { font-weight: 700; font-size: 14px; opacity: 1; margin: 8px 0 2px; padding: 6px 10px; background: var(--bg-secondary); border-left: 4px solid var(--text-primary); }
-.pd-editing .detail-field { align-items: center; min-width: 0; min-height: 38px; border: none; padding: 3px 0; }
-.pd-editing .dl { width: 78px; opacity: .9; font-size: 13px; }
-.pd-editing .pd-inp, .pd-editing .pd-mini, .pd-editing :deep(.sb-trigger) { height: 32px; font-size: 13px; }
-.pd-editing .pd-note { grid-column: 1 / -1; }
 .pd-actions small { font-size: 12px; }
-@media (max-width: 830px) { .pd-editing .detail-grid { grid-template-columns: 1fr; } }
 </style>

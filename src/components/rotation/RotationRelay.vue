@@ -1,11 +1,11 @@
 <template>
   <dialog ref="drawer" class="modal-mask relay-mask" aria-labelledby="relay-heading"
-    @cancel.prevent="emit('close')" @click.self="emit('close')">
+    @cancel.prevent="requestClose" @click.self="requestClose">
     <form class="edit-popup relay-drawer" @submit.prevent="apply">
       <header>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h11a5 5 0 0 1 0 10H5m4-4-4 4 4 4"/><circle cx="3" cy="5" r="2"/></svg>
         <h3 id="relay-heading">排轴接力</h3>
-        <button type="button" class="icon" aria-label="关闭接力设置" @click="emit('close')">×</button>
+        <button type="button" class="icon" aria-label="关闭接力设置" @click="requestClose">×</button>
       </header>
       <div class="body">
         <div class="summary"><strong>播放顺序</strong><span>共 {{ items.length }} 段</span></div>
@@ -55,7 +55,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import SelectBox from '@/components/SelectBox.vue'
 import RelayTrack from './RelayTrack.vue'
 import { formatTime, lengthOf } from '@/domain/rotation.js'
@@ -85,6 +85,7 @@ const targets = computed(()=>[
 function move(i, delta) {
   const [entry] = items.value.splice(i,1)
   items.value.splice(i+delta,0,entry)
+  nextTick(() => drawer.value?.querySelectorAll('.line.leg')[i+delta]?.scrollIntoView({ block:'nearest' }))
 }
 function adjust(item, delta) {
   item.count = Math.min(99, Math.max(1, Math.floor(Number(item.count)||0)+delta))
@@ -96,6 +97,16 @@ function remove(i) {
 function add() {
   const next = options.find(p=>!items.value.some(item=>item.planId===p.value)) || options[0]
   items.value.push({id:++serial,planId:next.value,count:1})
+  nextTick(() => {
+    const last = drawer.value?.querySelectorAll('.line.leg')[items.value.length-1]
+    last?.scrollIntoView({ block:'nearest' })
+    last?.querySelector('.sb-trigger')?.focus({ preventScroll:true })
+  })
+}
+function requestClose() {
+  const dirty = items.value.length !== draft.items.length || loopTo.value !== draft.loopTo ||
+    items.value.some(({planId,count}, i) => planId !== draft.items[i].planId || count !== draft.items[i].count)
+  if (!dirty || window.confirm('接力顺序或次数尚未保存，放弃本次修改？')) emit('close')
 }
 function apply() {
   emit('save',{items:items.value.map(({planId,count})=>({planId,count})),loopTo:loopTo.value})
@@ -112,19 +123,19 @@ onMounted(()=>drawer.value.showModal())
 h3,p{margin:0}
 h3{flex:1;font-size:17px}
 header,footer,.summary,.actions{display:flex;align-items:center}
-header,footer{background:var(--bg-secondary);padding:14px 22px;gap:10px;flex:none}
+header,footer{background:var(--bg-secondary);padding:12px var(--drawer-pad);gap:10px;flex:none;min-height:60px}
 header{border-bottom:1px solid var(--soft)}
 footer{border-top:1px solid var(--soft);justify-content:flex-end}
 svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6}
 header svg{width:21px;height:21px}
-.body{padding:22px;flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
-.summary{justify-content:space-between;margin-bottom:18px}
+.body{padding:16px var(--drawer-pad);flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scroll-padding-block:12px}
+.summary{justify-content:space-between;margin-bottom:12px}
 strong{font-size:14px}
 .summary span,.headings,p{font-size:12px;opacity:.8;line-height:1.7}
 .line{display:grid;grid-template-columns:28px minmax(0,1fr) 106px 96px;align-items:center;gap:12px}
 .headings span:nth-child(3){text-align:center}
 .leg{padding:12px 0;border-bottom:1px solid var(--soft)}
-.headings{padding-bottom:6px;border-bottom:1px solid var(--rule-strong)}
+.headings{padding-block:8px;background:var(--drawer-tint);font-weight:700;opacity:1}
 .index{font:600 13px var(--font-mono);text-align:center}
 button,input{height:32px;font:inherit;color:inherit;border:1px solid var(--rule-strong);background:var(--paper);clip-path:var(--rotation-card,none)}
 .counter{display:grid;grid-template-columns:30px 1fr 30px;align-items:center;border:1px solid var(--soft);clip-path:var(--rotation-card,none)}
@@ -138,7 +149,7 @@ button:focus-visible,input:focus{outline:2px solid var(--accent);outline-offset:
 .icon{display:grid;place-items:center;width:32px;border:none;background:none;padding:0;font:20px Arial,sans-serif}
 .add{margin:12px 0 6px;width:100%;border:1px dashed var(--rule-strong);background:none;height:36px}
 .ending{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:12px;margin-top:18px}
-.summary-box{margin-top:26px;background:var(--bg-secondary);border-left:3px solid var(--accent);padding:14px 16px}
+.summary-box{margin-top:18px;background:var(--drawer-tint);border-left:3px solid var(--accent);padding:14px 16px}
 .summary-box .summary{margin-bottom:10px;flex-wrap:wrap;gap:5px}
 .summary-box b{font:600 13px var(--font-mono)}
 .summary-box .relay-track{background:none}

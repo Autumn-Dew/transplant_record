@@ -19,6 +19,20 @@ test('两个单套示例和批量指南均要求先询问并确认文件名', ()
   }
 })
 
+test('批量与单套共用明暗验收标准，批量指南不预设小刻的固定色板', () => {
+  const batch = buildBatchGuide()
+  for (const guide of [buildPriceSkinExample(), buildSkinExample(), batch]) {
+    assert.deepEqual(guide.__配色与明暗, batch.__配色与明暗)
+    assert.match(guide.__配色与明暗.明版, /蜜橙/)
+    assert.match(guide.__配色与明暗.暗版, /暮金/)
+    assert.match(guide.__配色与明暗.成套制作, /theme\.tone.*background\.tone.*light.*dark/)
+    assert.match(guide.__配色与明暗.验收, /4\.5:1/)
+    assert.match(guide.__最终检查 || guide.__交付检查.join(''), /__配色与明暗/)
+  }
+  assert.ok(!batch.__小刻配色示例)
+  assert.doesNotMatch(JSON.stringify(batch.__配色与明暗), /#[\da-f]{6}/i)
+})
+
 test('批量指南覆盖两种协议，保留字段字典且不携带成品视觉代码', () => {
   const batch = buildBatchGuide()
   assert.deepEqual(JSON.parse(readFileSync(new URL('../docs/skin-batch-agent.json', import.meta.url), 'utf8')), batch)
@@ -49,6 +63,23 @@ for (const [kind, build, parse, variables] of [
 ]) {
   const file = new URL('../docs/' + kind + '-skins/endfield-agent.json', import.meta.url)
   const guide = JSON.parse(readFileSync(file, 'utf8'))
+  test(kind + ' 明暗配色示例与小刻两版的实际变量一致', () => {
+    const page = kind === 'price' ? '价格一览' : '每日汇报'
+    const key = kind === 'price' ? '--pr-price-fg' : '--rt-radio-checked'
+    assert.ok(guide.__构图与验收.配色落点.includes(key))
+    for (const [style, suffix, tone] of [['蜜橙', '明', 'light'], ['暮金', '暗', 'dark']]) {
+      const pack = JSON.parse(readFileSync(new URL('终末地-小刻-' + page + '-' + suffix + '.json', file), 'utf8'))
+      const { ok, skin } = parse(pack)
+      assert.ok(ok)
+      assert.equal(skin.theme.tone, tone)
+      assert.equal(skin.background.tone, tone)
+      const swatches = guide.__小刻配色示例[style]
+      assert.ok(swatches[key])
+      const colors = new Map([...skin.theme.css.matchAll(/(--[\w-]+)\s*:\s*(#[\da-f]{6});/gi)].map(([, k, v]) => [k, v]))
+      for (const [name, value] of Object.entries(swatches)) assert.equal(colors.get(name), value, name)
+    }
+  })
+
   test(kind + ' 小刻成品可独立导入，装饰、动画与可编辑字段完整保留', () => {
     const page = kind === 'price' ? '价格一览' : '每日汇报'
     const pack = JSON.parse(readFileSync(new URL('终末地-小刻-' + page + '.json', file), 'utf8'))

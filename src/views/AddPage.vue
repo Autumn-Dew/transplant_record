@@ -47,7 +47,7 @@
         <div class="edit-actions">
           <small role="status">{{ cfm.titleOf('save-task', editingId ? '保存' : '添加') }}</small>
           <button class="cancel-btn" @click="cancelEdit">取消</button>
-          <button class="save-btn" :style="cfm.styleOf('save-task')" :title="cfm.titleOf('save-task', editingId ? '保存' : '添加')" @click="saveTask">{{ editingId ? '保存' : '添加' }}</button>
+          <button class="save-btn" data-sfx-overcharge :style="cfm.styleOf('save-task')" :title="cfm.titleOf('save-task', editingId ? '保存' : '添加')" @click="saveTask">{{ editingId ? '保存' : '添加' }}</button>
         </div>
       </div>
 
@@ -77,63 +77,64 @@
         <div class="edit-actions">
           <small role="status">{{ cfm.titleOf('save-blueprint', editingId ? '保存' : '添加') }}</small>
           <button class="cancel-btn" @click="cancelEdit">取消</button>
-          <button class="save-btn" :style="cfm.styleOf('save-blueprint')" :title="cfm.titleOf('save-blueprint', editingId ? '保存' : '添加')" @click="saveBlueprint">{{ editingId ? '保存' : '添加' }}</button>
+          <button class="save-btn" data-sfx-overcharge :style="cfm.styleOf('save-blueprint')" :title="cfm.titleOf('save-blueprint', editingId ? '保存' : '添加')" @click="saveBlueprint">{{ editingId ? '保存' : '添加' }}</button>
         </div>
       </div>
     </div>
   </div>
 
   <Teleport to="body">
-    <div v-if="renewal" class="modal-mask" @click.self="cancelRenewal">
+    <div v-if="renewal" class="modal-mask" @click.self="cancelRenewal" @keydown.esc="!$event.isComposing && cancelRenewal()">
       <div class="edit-popup pd-popup">
         <h4>续费确认</h4>
+        <div class="drawer-content">
 
-        <!-- 与「详细信息」窗口同一套版式：名称行 + detail-grid 分组 -->
-        <div class="pd-head">
-          <div class="pd-head-main renew-head-line">
-            <span class="pd-name">{{ renewal.candidate.gameName || renewal.candidate.game || '未命名' }}</span>
-            <span class="renew-sep">|</span>
-            <span class="pd-sub">{{ renewal.candidate.service || '—' }} · 托管续期</span>
-            <span class="renew-sep">|</span>
-            <span class="pd-state pd-state-active">续费</span>
+          <!-- 与「详细信息」窗口同一套版式：名称行 + detail-grid 分组 -->
+          <div class="pd-head">
+            <div class="pd-head-main renew-head-line">
+              <span class="pd-name">{{ renewal.candidate.gameName || renewal.candidate.game || '未命名' }}</span>
+              <span class="renew-sep">|</span>
+              <span class="pd-sub">{{ renewal.candidate.service || '—' }} · 托管续期</span>
+              <span class="renew-sep">|</span>
+              <span class="pd-state pd-state-active">续费</span>
+            </div>
+          </div>
+
+          <div class="detail-grid">
+            <p class="detail-section">原项目</p>
+            <div class="detail-field"><span class="dl">账号</span>
+              <span class="dv">{{ renewal.candidate.account || '—' }}</span>
+            </div>
+            <div class="detail-field"><span class="dl">游戏</span>
+              <span class="dv">{{ renewal.candidate.gameName || renewal.candidate.game || '—' }}</span>
+            </div>
+            <div class="detail-field"><span class="dl">原周期</span>
+              <span class="dv">{{ renewal.prevStart }} → {{ renewal.prevEnd }}</span>
+            </div>
+            <div class="detail-field"><span class="dl">原收费</span>
+              <span class="dv mono">¥{{ renewal.candidate.totalFee || 0 }}</span>
+            </div>
+
+            <p class="detail-section">本次续费</p>
+            <div class="detail-field"><span class="dl">加天数</span>
+              <input ref="renewalInput" type="number" min="1" v-model.number="renewalDays" class="pd-inp" />
+            </div>
+            <div class="detail-field"><span class="dl">收费金额</span>
+              <input type="number" min="0" v-model.number="renewalAmount" class="pd-inp" />
+            </div>
+            <div class="detail-field"><span class="dl">收费日期</span>
+              <input type="date" v-model="renewalPaidAt" class="pd-inp" />
+            </div>
+            <div class="detail-field"><span class="dl">新结束日</span><span class="dv mono">{{ renewalEnd }}</span></div>
+
+            <p class="detail-section">说明</p>
+            <div class="detail-field full-row"><span class="dl">处理方式</span>
+              <span class="dv">在原项目上加天数并记一笔收费，不新建项目</span>
+            </div>
           </div>
         </div>
-
-        <div class="detail-grid">
-          <p class="detail-section">原项目</p>
-          <div class="detail-field"><span class="dl">账号</span>
-            <span class="dv">{{ renewal.candidate.account || '—' }}</span>
-          </div>
-          <div class="detail-field"><span class="dl">游戏</span>
-            <span class="dv">{{ renewal.candidate.gameName || renewal.candidate.game || '—' }}</span>
-          </div>
-          <div class="detail-field"><span class="dl">原周期</span>
-            <span class="dv">{{ renewal.prevStart }} → {{ renewal.prevEnd }}</span>
-          </div>
-          <div class="detail-field"><span class="dl">原收费</span>
-            <span class="dv mono">¥{{ renewal.candidate.totalFee || 0 }}</span>
-          </div>
-
-          <p class="detail-section">本次续费</p>
-          <div class="detail-field"><span class="dl">加天数</span>
-            <input type="number" min="1" v-model.number="renewalDays" class="pd-inp" />
-          </div>
-          <div class="detail-field"><span class="dl">收费金额</span>
-            <input type="number" min="0" v-model.number="renewalAmount" class="pd-inp" />
-          </div>
-          <div class="detail-field"><span class="dl">收费日期</span>
-            <input type="date" v-model="renewalPaidAt" class="pd-inp" />
-          </div>
-          <div class="detail-field"><span class="dl">新结束日</span><span class="dv mono">{{ renewalEnd }}</span></div>
-
-          <p class="detail-section">说明</p>
-          <div class="detail-field"><span class="dl">处理方式</span>
-            <span class="dv">在原项目上加天数并记一笔收费，不新建项目</span>
-          </div>
-        </div>
-
-        <div class="edit-actions" style="margin-top:16px">
-          <button class="save-btn" :style="cfm.styleOf('confirm-renewal')" :title="cfm.titleOf('confirm-renewal', '确认加天数')" @click="confirmRenewal">确认加天数</button>
+        <div class="edit-actions">
+          <button class="save-btn" data-sfx-overcharge :style="cfm.styleOf('confirm-renewal')" :title="cfm.titleOf('confirm-renewal', '确认加天数')" @click="confirmRenewal">确认加天数</button>
           <button class="cancel-btn" @click="cancelRenewal">取消</button>
         </div>
       </div>
@@ -286,7 +287,10 @@ const templateOptions = computed(() => {
   for (const t of tasks) {
     add('task:' + t.id, '[代办] ' + (getDisplayName(t) || '未命名') + ' | ' + maskAccount(t.account), 't|' + (t.account || '') + '|' + (t.game || ''))
   }
-  for (const c of existingCompletions.value) {
+  // 执行记录按发生顺序追加，补全仍要取同一账号最近一次的资料。
+  const completedAt = c => [c.completedDate || c.date, c.time].join(' ')
+  const completions = [...existingCompletions.value].reverse().sort((a, b) => completedAt(b).localeCompare(completedAt(a)))
+  for (const c of completions) {
     add('completion:' + c.id, '[记录] ' + (c.displayName || getDisplayName(c) || '未命名') + ' | ' + maskAccount(c.account), 'c|' + (c.account || '') + '|' + (c.game || ''))
   }
   return out
@@ -365,6 +369,13 @@ function applyBlueprintTemplate() {
 }
 // ══════ 续费 = 在已有项目上加天数 + 记一笔收费（不新建项目）══════
 const renewal = ref(null)
+const renewalInput = ref(null)
+watch(renewal, value => {
+  if (value) {
+    renewalInput.value?.focus()
+    renewalInput.value?.select()
+  }
+}, { flush: 'post' })
 const renewalDays = ref(30)
 const renewalAmount = ref(0)
 const renewalPaidAt = ref('')
@@ -403,7 +414,10 @@ function confirmRenewal() {
   clearEdit()
   resetForms()
 }
-function cancelRenewal() { renewal.value = null }
+function cancelRenewal() {
+  cfm.reset('confirm-renewal')
+  renewal.value = null
+}
 
 function saveTask() {
   const data = { ...taskForm.value }

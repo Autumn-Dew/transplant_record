@@ -1,6 +1,6 @@
 # 代肝记录 · 项目概览
 
-[首页](../README.md) · [使用说明](user-guide.md) · [排轴器](rotation.md) · [皮肤制作](skins.md) · [历史架构记录](refactor/README.md)
+[首页](../README.md) · [使用说明](user-guide.md) · [技能排轴](rotation.md) · [皮肤制作](skins.md) · [历史架构记录](refactor/README.md)
 
 ## 本地开发
 

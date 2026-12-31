@@ -16,7 +16,7 @@
         >{{ confirmBtnText }}</button>
         <button class="rc-global-btn" @click="resetAll">{{ templateText('btnReset', '重置') }}</button>
         <span class="rp-look-btn"><button class="rc-global-btn" :title="'每日汇报的主题与背景（当前：' + reportTheme.label + ' / ' + reportBg.label + '）'" @click="stylePanelOpen = true">{{ templateText('btnAppearance', '外观') }}</button></span>
-        <button class="rc-global-btn" title="编辑日报模板（临时修改，可存为全局预设）" @click="templatePanelOpen = true">{{ templateText('btnTemplate', '模板') }}</button>
+        <button class="rc-global-btn" title="编辑当前游戏的日报模板，调整卡片和条目顺序" @click="templatePanelOpen = true">{{ templateText('btnTemplate', '模板') }}</button>
         <button v-if="copyTextEnabled" class="rc-global-btn" title="把当天日报拼成一段文字（发微信/QQ 用）" @click="copyTextReport">复制文字</button>
         <!-- 托管进度：放在按钮右侧 -->
         <span v-if="taskProgress" class="rp-progress" :class="taskProgress.due ? ['is-due', taskProgress.dueLevel] : null" :title="taskProgress.title">
@@ -304,7 +304,7 @@
               <div class="rp-card-head">{{ card.title }}</div>
               <div class="rp-card-body">
                 <div class="rp-tasks">
-                  <template v-for="(line, i) in card.lines" :key="i">
+                  <template v-for="(line, i) in card.lines" :key="line.lineId">
                   <div v-if="line.visible !== false" class="rp-task-row rp-task-grid">
                     <input v-model="line.label" class="rp-inp rp-free-inp" :placeholder="`第 ${i + 1} 行`" />
                     <!-- 计时：填一个数，隔天自动减一 -->
@@ -342,8 +342,8 @@
                       @input="setCustomOneshot(card, i, $event.target.value)"
                     />
                     <template v-else-if="line.kind !== 'text'">
-                      <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${i}`" :checked="customDone(card, i) === true" @change="setCustomRow(card, i, { done: true })" /><span class="rp-radio-box"></span>{{ look.label('done', '完成') }}</label>
-                      <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${i}`" :checked="customDone(card, i) === false" @change="setCustomRow(card, i, { done: false })" /><span class="rp-radio-box"></span>{{ look.label('undone', '未完成') }}</label>
+                      <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${line.lineId}`" :checked="customDone(card, i) === true" @change="setCustomRow(card, i, { done: true })" /><span class="rp-radio-box"></span>{{ look.label('done', '完成') }}</label>
+                      <label class="rp-radio"><input type="radio" :name="`${uid}_c_${card.id}_${line.lineId}`" :checked="customDone(card, i) === false" @change="setCustomRow(card, i, { done: false })" /><span class="rp-radio-box"></span>{{ look.label('undone', '未完成') }}</label>
                     </template>
                     <input v-else :value="customValue(card, i)" class="rp-inp rp-cell-wide rp-free-inp" :placeholder="look.label('fill', '填写')" @input="setCustomRow(card, i, { value: $event.target.value })" />
                   </div>
@@ -374,6 +374,7 @@
       </nav>
       <div class="look-scroll" :key="lookTab">
         <div v-if="lookTab === '内容主题' || lookTab === '画布背景'" class="look-filter">
+          <DrawerSearch v-model="lookQuery" label="搜索皮肤名称" />
           <button v-for="tone in ['全部', '浅色', '暗色', '已导入']" :key="tone"
             class="rp-classic-btn" :class="{ active: lookTone === tone }" :aria-pressed="lookTone === tone"
             @click="lookTone = tone">{{ tone }}</button>
@@ -602,6 +603,7 @@
 <script setup>
 import { useCanvasAppearance } from '@/composables/useCanvasAppearance.js'
 import AppearancePanel from '@/components/AppearancePanel.vue'
+import DrawerSearch from '@/components/DrawerSearch.vue'
 import BatchGuideButton from '@/components/BatchGuideButton.vue'
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick, inject } from 'vue'
 import SelectBox from '@/components/SelectBox.vue'
@@ -613,11 +615,11 @@ import { percentOf, progressColorByPercent, segmentsByPercent, SEGMENT_TOTAL } f
 import { projectsRepo, gamesRepo } from '@/data/repos.js'
 import { findGame, gameKeyOf, gameNameOf, usableGames } from '@/domain/games.js'
 import { reportPresetFor } from '@/domain/report-presets.js'
-import { normalizeReportLayout, normalizeRows } from '@/domain/report-layout.js'
-import { readReportDrafts, writeReportDrafts, clearReportDraft } from '@/data/report-draft.js'
+import { normalizeReportLayout, normalizeRows, customKey } from '@/domain/report-layout.js'
+import { clearReportDraft } from '@/data/report-draft.js'
 import { readCountdownMap, writeCountdown, countdownToday } from '@/data/report-countdown.js'
 import { readRuntimeMap, writeRuntime } from '@/data/report-runtime.js'
-import { REPORT_TEXT_FIELDS, fillReportVars } from '@/domain/report-template.js'
+import { DEFAULT_REPORT_TEXT, REPORT_TEXT_FIELDS, fillReportVars } from '@/domain/report-template.js'
 import { updateGame } from '@/services/gameService.js'
 import { updateProject, reconcileMissedDays } from '@/services/projectService.js'
 import { KEYS, readJSON, writeJSON } from '@/data/storage.js'
@@ -735,45 +737,41 @@ function buildTextReport() {
     if (seg.length) lines.push('托管：' + seg.join(' · '))
   }
 
-  // 任务：每段一行内联，完成打 ✓、未完成打 ✗、文本型给内容
-  const inline = (label, rows) => {
-    const parts = (rows || [])
-      .filter(r => r && r.visible !== false)
-      .map(r => (r.kind === 'text' ? r.label + ' ' + (r.value || '—') : r.label + (r.done ? '✓' : '✗')))
-    if (parts.length) lines.push(label + '：' + parts.join(' '))
-  }
-  inline('日常', currentRows.value.daily)
-  inline('周常', currentRows.value.weekly)
-
-  // 游戏专属项并进同一行
-  const extra = []
-  const pushExtra = (v, label) => {
-    if (v !== '' && v != null) extra.push(label + ' ' + v)
-  }
-  // 倒计时行：进度里带上「标签 N天」（值按托管项目取）
-  for (const row of currentRows.value.daily || []) {
-    if (row && row.kind === 'countdown' && row.visible !== false) {
-      const v = cdValueOf(row)
-      if (v !== '' && v != null) extra.push(row.label + ' ' + v + '天')
+  // 与图片共用可见卡片及其顺序，保留自定义行的原始下标来读取托管数据。
+  const changeText = r => (r.before || '—') + '→' + (r.after || '—')
+  for (const card of currentCards.value) {
+    if (card.kind === 'shots') continue
+    const custom = card.kind === 'custom'
+    const title = custom ? card.title : templateText(card.titleKey, DEFAULT_REPORT_TEXT[card.titleKey])
+    let content
+    if (card.kind === 'plan' || card.kind === 'note') {
+      content = textOfEl(card.kind === 'plan' ? planRef.value : noteRef.value)
+    } else if (card.kind === 'resources') {
+      content = resources.value.map(r => r.label + ' ' + changeText(r)).join(' · ')
+    } else {
+      const rows = custom ? card.lines : currentRows.value[card.kind]
+      content = rows.map((row, i) => {
+        if (row.visible === false) return ''
+        const label = row.label || ''
+        if (row.kind === 'check') {
+          const done = custom ? customDone(card, i) : row.done
+          return label + (done ? '✓' : '✗')
+        }
+        let value
+        if (row.kind === 'countdown') {
+          const days = custom ? customCountdown(card, i) : cdValueOf(row)
+          value = days === '' ? '' : days + '天'
+        } else if (row.kind === 'roll') {
+          value = changeText(custom ? customRoll(card, i) : rollOf(row))
+        } else if (custom) {
+          value = row.kind === 'oneshot' ? customOneshot(card, i) : customValue(card, i)
+        } else value = row.value
+        if (!label && !value) return ''
+        return (label + ' ' + (value || '—')).trim()
+      }).filter(Boolean).join(' ')
     }
+    if (content) lines.push((title ? title + '：' : '') + content)
   }
-  if (extra.length) lines.push('进度：' + extra.join(' · '))
-
-  // 今日获取：A 1200→1500 · B 80→120
-  const res = (resources.value || [])
-    .filter(r => r && r.label)
-    .map(r => {
-      const before = r.before === '' || r.before == null ? '—' : r.before
-      const after = r.after === '' || r.after == null ? '—' : r.after
-      return r.label + ' ' + before + '→' + after
-    })
-  if (res.length) lines.push('今日获取：' + res.join(' · '))
-
-  // 计划 / 备注：有内容才出，且各占一行
-  const plan = textOfEl(planRef.value)
-  if (plan) lines.push('明日计划：' + plan)
-  const note = textOfEl(noteRef.value)
-  if (note) lines.push('备注：' + note)
 
   lines.push('—— ' + (currentAuthor.value || APP_SIGN))
   return lines.join('\n').trim()
@@ -881,8 +879,11 @@ const stylePanelOpen = ref(false)
 const lookTabs = ['内容主题', '画布背景', '背景图', '周几提示']
 const lookTab = ref(lookTabs[0])
 const lookTone = ref('全部')
+const lookQuery = ref('')
+watch(stylePanelOpen, () => { lookQuery.value = ''; lookTone.value = '全部' })
 watch(lookTab, () => { lookTone.value = '全部' })
 function matchesLook(item, tone) {
+  if (!(item.label || '').toLowerCase().includes(lookQuery.value.trim().toLowerCase())) return false
   if (lookTone.value === '全部') return true
   if (lookTone.value === '已导入') return !!item.skinId
   return lookTone.value === (tone === 'dark' ? '暗色' : '浅色')
@@ -1410,6 +1411,8 @@ async function importFile(file) {
 }
 
 async function applyPackage(raw, example = false) {
+  lookQuery.value = ''
+  lookTone.value = '全部'
   const res = parseSkinPackage(raw)
   if (!res.ok) { flashNotice('皮肤包有问题：' + res.error); return }
   const existing = example && customSkins.value.find(k =>
@@ -1667,9 +1670,8 @@ function applyTask() {
 // ══════════ 模板草稿（日报页的临时修改）══════════
 // 两层状态：
 //   · 全局预设 —— 「数据管理 → 游戏与服务 → 日报预设」（game.report），所有时候生效；
-//   · 临时草稿 —— 这里的 drafts，落盘到 tr-report-draft，只影响当前这份日报，
-//     直到点「恢复默认」清掉，或点「存为全局预设」写回配置。
-const drafts = reactive(readReportDrafts())
+//   · 临时草稿 —— 由 ReportPage 按游戏共享与保存，直到点「恢复默认」。
+const drafts = inject('reportDrafts')
 
 function presetOf(gameId) {
   return reportPresetFor(gameId, findGame(gamesRepo.state.value, gameId))
@@ -1706,30 +1708,16 @@ const currentCards = computed(() =>
   }),
 )
 
-// 草稿落盘（300ms 防抖，避免每敲一个字就写一次）
-let draftTimer = null
-function flushDraft() {
-  if (draftTimer) { clearTimeout(draftTimer); draftTimer = null }
-  writeReportDrafts(drafts)
-}
-function scheduleDraftSave() {
-  if (draftTimer) clearTimeout(draftTimer)
-  draftTimer = setTimeout(() => { draftTimer = null; writeReportDrafts(drafts) }, 300)
-}
-
 // ── 任务行：由草稿的 daily/weekly 生成，勾选状态按游戏缓存 ──
 const rowsByGame = reactive({})
 
 // 单次行：内容只在这份日报里有效，不写任何存储（见 report-runtime 的分工）。
 // 但 rows 会被反复重建 —— 勾一下别的任务、填一格资源、改一下倒计时都会走到
 // syncRows，重建时 value 一开始写死成 ''，于是单次行里刚敲的字就被清空了。
-// 这里用组件内的会话表兜住：键是「卡片 + 行名 + 同名序号」，重建时按同一个键
+// 这里用组件内的会话表兜住：键是「卡片 + 行标识」，重建时按同一个键
 // 回填。不落盘（用普通对象，不参与响应式），页面关掉 / 组件卸载就自然清空。
 const oneshotSession = Object.create(null)
 
-function oneshotKeyOf(kind, row, nth) {
-  return kind + '|' + (row && row.label ? row.label : '') + '|' + nth
-}
 function readOneshot(gameId, key) {
   const own = oneshotSession[gameId]
   const v = own ? own[key] : undefined
@@ -1748,16 +1736,12 @@ function setOneshotValue(row, value) {
 function buildRows(items, kind, gameId) {
   // items 可能是旧格式的字符串数组，normalizeRows 统一成 { label, kind, visible }
   // 数据（勾选 / 文本）一律从按托管的运行时表取，模板只管这一行存不存在、叫什么、什么类型
-  const nthOf = new Map()
   return normalizeRows(items).map(row => {
-    // 同名行可以有多个，序号让每个单次行各有各的键
-    const nth = nthOf.get(row.label) || 0
-    nthOf.set(row.label, nth + 1)
     const base = { label: row.label, kind: row.kind, visible: row.visible }
     if (row.kind === 'countdown') return base
     // 单次行：每天都是新的，不读也不写运行时存储；只认组件内的会话表
     if (row.kind === 'oneshot') {
-      const oneshotKey = oneshotKeyOf(kind, row, nth)
+      const oneshotKey = kind + '|' + row.lineId
       return { ...base, oneshotKey, value: readOneshot(gameId, oneshotKey) }
     }
     if (row.kind === 'roll') return base
@@ -1788,11 +1772,7 @@ const rtOf = computed(() => {
   const own = rtMap.value[selectedTaskId.value || '__none']
   return own && typeof own === 'object' ? own : {}
 })
-/** 某一行的运行时状态 { done, value } */
-// 自定义卡片的行：label 可能是空的，所以用「卡片 id # 行序」当键
-function customKey(card, i) {
-  return '__custom:' + (card && card.id ? card.id : '') + '#' + i
-}
+// 所有自定义行按稳定标识读写，调序后仍沿用该行在各托管项目里的数据。
 function customDone(card, i) {
   const st = rowState('custom', customKey(card, i)) || {}
   return st.done !== false
@@ -1807,7 +1787,6 @@ function setCustomRow(card, i, patch) {
 
 // ── 自定义卡片的另外四种行类型（计时 / 单次 / 顺延）──
 // 键统一用 customKey：自定义行的名字可以重复、也可以为空，拿名字当键会串行；
-// customKey = 卡片 id + 行序，和完成状态用的是同一个键。
 function customCountdown(card, i) {
   const v = countdownToday(cdOf.value[customKey(card, i)], todayRef.value)
   return v == null ? '' : v
@@ -1932,17 +1911,13 @@ function setCountdown(row, raw) {
 
 const currentRows = computed(() => rowsFor(reportGame.value))
 
-// 草稿变了（模板面板 / 正文增删）→ 重建行（同名任务的勾选保留）并落盘
-watch(drafts, () => {
-  syncRows(reportGame.value)
-  scheduleDraftSave()
-}, { deep: true })
+// 同一游戏在其他页调序后，也按当前托管的状态重新生成任务。
+watch(currentTpl, () => syncRows(reportGame.value), { deep: true })
 
 // 全局预设被改过（在「数据管理」里编辑）→ 没有草稿的游戏跟着变
 watch(() => gamesRepo.state.value, () => {
   if (!drafts[reportGame.value]) syncRows(reportGame.value)
 }, { deep: true })
-watch(reportGame, (id) => { if (id && !rowsByGame[id]) syncRows(id) })
 
 // 任务项 / 资源项 / 自定义行的增删都在「模板 → 卡片与布局」里做，
 // 画布只负责填写内容，不再提供增删入口（避免同一份结构有两个地方能改）。
@@ -2043,7 +2018,7 @@ function hydrateResources() {
     return { label, before, after }
   })
 }
-watch([selectedTaskId, rtMap, reportGame, drafts], () => hydrateResources(), { immediate: true, deep: true })
+watch([selectedTaskId, rtMap, reportGame, currentTpl], () => hydrateResources(), { immediate: true, deep: true })
 // 顺延可能改了存储，读完同步一份到内存态，避免界面和落盘不一致
 watch(selectedTaskId, () => { rtMap.value = readRuntimeMap() }, { immediate: true })
 
